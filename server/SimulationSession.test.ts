@@ -140,7 +140,7 @@ describe('SimulationSession', () => {
 
     session.handleClientMessage(joined.clientId, { type: 'pause' })
 
-    expect(trainee.messages.at(-1)).toEqual({ type: 'error', code: 'unauthorized', message: 'Only the trainer can do that.' })
+    expect(trainee.messages.at(-1)).toEqual({ type: 'error', code: 'wrong_role', message: 'Only the trainer can do that.' })
   })
 
   it('allows duplicate trainee names as distinct participants', () => {
@@ -162,10 +162,22 @@ describe('SimulationSession', () => {
     expect(johns).toHaveLength(2)
   })
 
+  it('replies scenario_not_started (echoing requestId) when a command arrives before start', () => {
+    const session = new SimulationSession({ code: '7K3M9P', trainerName: 'Trainer', scenarioId: 'anaphylaxis' })
+    const trainee = collect()
+    const joined = session.joinTrainee('John', trainee.send)
+    if (!joined.ok) throw new Error('join failed')
+
+    // No start_scenario yet, so the engine is null.
+    session.handleClientMessage(joined.clientId, { type: 'intervene', interventionId: 'adrenaline-1', requestId: 'req-42' })
+
+    expect(trainee.messages.at(-1)).toEqual({ type: 'error', code: 'scenario_not_started', requestId: 'req-42' })
+  })
+
   it('rejects reconnect with an unknown token', () => {
     const session = new SimulationSession({ code: '7K3M9P', trainerName: 'Trainer', scenarioId: 'anaphylaxis' })
 
-    expect(session.reconnect('tok_does_not_exist', () => undefined)).toEqual({ ok: false, code: 'unauthorized' })
+    expect(session.reconnect('tok_does_not_exist', () => undefined)).toEqual({ ok: false, code: 'invalid_token' })
   })
 
   it('attributes simultaneous interventions from two trainees on the action log', () => {

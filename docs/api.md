@@ -19,6 +19,38 @@ a local-network teaching tool, not a hosted multi-tenant service.
 - Rate limiting: per-socket message rate (20/s sustained, 40 burst) and per-IP join-attempt rate (10/min). Breaching either returns `rate_limited`; repeated breaches close the socket.
 - Origin verification: browser clients must originate from the same host, localhost, or an origin listed in `ALLOWED_ORIGINS`. Non-browser clients (no Origin header) must set `ALLOW_NO_ORIGIN=true`. See `docs/local-network-setup.md`.
 - Max WebSocket frame: 32 KB — aligned with the application-level `MAX_MESSAGE_BYTES` cap in `server/protocolValidation.ts`.
+- **Protocol version**: `PROTOCOL_VERSION` (`shared/protocol.ts`, integer). Clients stamp it on
+  `create_session`/`join_session`/`reconnect`; the server rejects a mismatch with
+  `protocol_mismatch` (payload carries `serverProtocolVersion`) so a stale cached SPA prompts the
+  user to refresh instead of silently mis-parsing. A client that omits the version is accepted
+  (legacy/backward-compatible). **Adding a message type or changing a message shape → bump
+  `PROTOCOL_VERSION`.**
+- **Command correlation**: gameplay commands (`intervene`, `update_machine_settings`,
+  `set_manual_ventilation`) may carry an optional `requestId`; the server echoes it on the
+  corresponding `error` so the UI can attribute a rejection to the button that was pressed.
+
+### Error codes
+
+The server never relies on the free-text `message` for logic — clients switch on `code`
+(`message` is human-facing only). Full `ErrorCode` set (`shared/protocol.ts`):
+
+| Code | Meaning |
+|---|---|
+| `bad_json` | Frame was not valid JSON |
+| `unknown_message_type` | `type` not in the protocol |
+| `invalid_payload` | Failed Zod schema validation |
+| `message_too_large` | Exceeded the 20 KB application cap |
+| `not_found` | Unknown session code |
+| `unauthorized` | Command from a socket with no established session |
+| `wrong_role` | Trainee attempted a trainer-only command |
+| `invalid_token` | Reconnect with an unknown/expired token |
+| `session_full` | Room at its 30-trainee cap |
+| `server_full` | Server at its 100-room cap |
+| `already_connected` | Second session-establishing message on a bound socket |
+| `rate_limited` | Per-socket or per-IP rate limit tripped |
+| `scenario_not_started` | Gameplay command before the trainer started the case |
+| `protocol_mismatch` | Client `protocolVersion` ≠ server's (refresh required) |
+| `internal_error` | Unexpected server-side throw |
 
 ## Client → server messages (`ClientMessage`)
 
@@ -54,7 +86,7 @@ a local-network teaching tool, not a hosted multi-tenant service.
 | `action` / `action_log_snapshot` | Actor-attributed action timeline (trainer-only) |
 | `debrief_open` | Trainer opened the shared debrief |
 | `session_summary` | Vitals history + intervention events, broadcast at terminal, feeds remote debrief |
-| `error` | `ErrorCode` + optional message. Codes: `bad_json`, `unknown_message_type`, `invalid_payload`, `message_too_large`, `not_found`, `unauthorized`, `session_full`, `server_full`, `already_connected`, `internal_error`, `rate_limited` |
+| `error` | `code: ErrorCode` (+ optional human `message`, echoed `requestId`, and `serverProtocolVersion` on `protocol_mismatch`). See the **Error codes** table above for the full set. |
 
 `RemotePatientSnapshot` (in `shared/protocol.ts`) is the wire format for patient state — a curated
 subset of `PatientState` plus scenario/phase metadata. It is produced by `server/serializeState.ts`

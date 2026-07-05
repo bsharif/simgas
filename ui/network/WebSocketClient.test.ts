@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { ClientMessage, ServerMessage } from '../../shared/protocol'
+import { PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from '../../shared/protocol'
 import { WebSocketClient } from './WebSocketClient'
 
 class FakeSocket {
@@ -49,7 +49,7 @@ describe('WebSocketClient', () => {
       first.onopen?.()
       expect(client.send({ type: 'create_session', name: 'Trainer', scenarioId: 'anaphylaxis' })).toBe(true)
 
-      expect(first.sent).toEqual([JSON.stringify({ type: 'create_session', name: 'Trainer', scenarioId: 'anaphylaxis' } satisfies ClientMessage)])
+      expect(first.sent).toEqual([JSON.stringify({ type: 'create_session', name: 'Trainer', scenarioId: 'anaphylaxis', protocolVersion: PROTOCOL_VERSION } satisfies ClientMessage)])
 
       first.emit({ type: 'session_created', sessionCode: '7K3M9P', role: 'trainer', token: 'tok_abc' })
       expect(received.at(-1)).toEqual({ type: 'session_created', sessionCode: '7K3M9P', role: 'trainer', token: 'tok_abc' })
@@ -60,7 +60,7 @@ describe('WebSocketClient', () => {
       if (!second || second === first) throw new Error('missing reconnect socket')
       second.onopen?.()
 
-      expect(second.sent).toContain(JSON.stringify({ type: 'reconnect', sessionCode: '7K3M9P', token: 'tok_abc' }))
+      expect(second.sent).toContain(JSON.stringify({ type: 'reconnect', sessionCode: '7K3M9P', token: 'tok_abc', protocolVersion: PROTOCOL_VERSION }))
       expect(statuses).toEqual(['connecting', 'connected', 'disconnected', 'connecting', 'connected'])
     } finally {
       vi.useRealTimers()
@@ -83,9 +83,9 @@ describe('WebSocketClient', () => {
     socket.onopen?.()
 
     expect(socket.sent).toEqual([
-      JSON.stringify({ type: 'create_session', name: 'Trainer', scenarioId: 'anaphylaxis' } satisfies ClientMessage),
-      JSON.stringify({ type: 'join_session', name: 'Trainee', sessionCode: '7K3M9P' } satisfies ClientMessage),
-      JSON.stringify({ type: 'reconnect', sessionCode: '7K3M9P', token: 'tok_abc' } satisfies ClientMessage),
+      JSON.stringify({ type: 'create_session', name: 'Trainer', scenarioId: 'anaphylaxis', protocolVersion: PROTOCOL_VERSION } satisfies ClientMessage),
+      JSON.stringify({ type: 'join_session', name: 'Trainee', sessionCode: '7K3M9P', protocolVersion: PROTOCOL_VERSION } satisfies ClientMessage),
+      JSON.stringify({ type: 'reconnect', sessionCode: '7K3M9P', token: 'tok_abc', protocolVersion: PROTOCOL_VERSION } satisfies ClientMessage),
     ])
   })
 

@@ -17,6 +17,26 @@ describe('parseClientMessage', () => {
     })
   })
 
+  it('accepts a handshake carrying an optional protocolVersion', () => {
+    const result = parseClientMessage(JSON.stringify({
+      type: 'create_session', name: 'Trainer', scenarioId: 'anaphylaxis', protocolVersion: 1,
+    }))
+    expect(result).toEqual({
+      ok: true,
+      message: { type: 'create_session', name: 'Trainer', scenarioId: 'anaphylaxis', protocolVersion: 1 },
+    })
+  })
+
+  it('accepts a command carrying an optional requestId', () => {
+    const result = parseClientMessage(JSON.stringify({
+      type: 'intervene', interventionId: 'adrenaline-1', requestId: 'req-7',
+    }))
+    expect(result).toEqual({
+      ok: true,
+      message: { type: 'intervene', interventionId: 'adrenaline-1', requestId: 'req-7' },
+    })
+  })
+
   it('rejects malformed JSON', () => {
     expect(parseClientMessage('{')).toEqual({ ok: false, code: 'bad_json' })
   })

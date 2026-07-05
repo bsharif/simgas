@@ -1,4 +1,4 @@
-import type { ClientMessage, ServerMessage } from '../../shared/protocol'
+import { PROTOCOL_VERSION, type ClientMessage, type ServerMessage } from '../../shared/protocol'
 
 interface WebSocketClientOptions {
   url?: string
@@ -72,12 +72,18 @@ export class WebSocketClient {
   }
 
   send(message: ClientMessage): boolean {
+    // Stamp the protocol version on every session-establishing message so the
+    // server can detect version skew (a stale cached SPA vs an upgraded server).
+    const outbound: ClientMessage =
+      message.type === 'create_session' || message.type === 'join_session' || message.type === 'reconnect'
+        ? { ...message, protocolVersion: PROTOCOL_VERSION }
+        : message
     if (!this.socket || !this.isOpen) {
-      if (!QUEUEABLE_MESSAGE_TYPES.has(message.type)) return false
-      this.queuedMessages.push(message)
+      if (!QUEUEABLE_MESSAGE_TYPES.has(outbound.type)) return false
+      this.queuedMessages.push(outbound)
       return true
     }
-    this.socket.send(JSON.stringify(message))
+    this.socket.send(JSON.stringify(outbound))
     return true
   }
 

@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { WebSocketServer } from 'ws'
 import { parseClientMessage } from './protocolValidation'
 import { SessionManager } from './SessionManager'
-import type { ServerMessage } from '../shared/protocol'
+import { PROTOCOL_VERSION, type ServerMessage } from '../shared/protocol'
 import { freshRateLimiterState, rateLimiterConsume, type RateLimiterState } from './rateLimit'
 import { initScenarioCache, resolveScenariosDir } from './loadScenarios'
 
@@ -220,6 +220,18 @@ export function createHttpServer(
         const message = parsed.message
 
         if (message.type === 'create_session' || message.type === 'join_session' || message.type === 'reconnect') {
+          // Version skew check: a stale cached SPA talking to an upgraded server
+          // is rejected with a code the client turns into a refresh prompt. A
+          // legacy client that omits the version is accepted (backward compat).
+          if (message.protocolVersion !== undefined && message.protocolVersion !== PROTOCOL_VERSION) {
+            sendJson(ws, {
+              type: 'error',
+              code: 'protocol_mismatch',
+              serverProtocolVersion: PROTOCOL_VERSION,
+            })
+            return
+          }
+
           if (connections.has(ws)) {
             sendJson(ws, { type: 'error', code: 'already_connected' })
             return

@@ -1,8 +1,23 @@
 import type { CapnographyShape, EcgRhythm, PatientState } from '../engine/patient'
 import type { InterventionEvent, SimulationPhase, VitalsSample } from '../engine/physiology'
 import type { ScenarioRubric } from '../engine/scenario'
+import type { ScenarioSpec } from '../engine/scenarios/dsl/schema'
 
 export type SessionRole = 'trainer' | 'trainee'
+
+/**
+ * Wire-protocol version. Clients send it on the session-establishing messages
+ * (create_session/join_session/reconnect); the server rejects a mismatch with
+ * a `protocol_mismatch` error so a stale, aggressively-cached SPA talking to an
+ * upgraded server fails loudly (refresh prompt) instead of silently mis-parsing.
+ *
+ * BUMP THIS in any PR that changes ClientMessage/ServerMessage shapes. See the
+ * "Adding a message type" checklist in docs/api.md.
+ */
+export const PROTOCOL_VERSION = 1
+
+/** Phase entry from the scenario spec, reused so metadata carries no `unknown`. */
+type ScenarioPhaseSpec = ScenarioSpec['phases'][number]
 
 export type MachineSettingsUpdate = Partial<Pick<
   PatientState,
@@ -59,8 +74,8 @@ export interface ScenarioMetadataMessage {
     failWhen?: string
     failDescription?: string
     events?: Array<{ atSec: number; text: string }>
-    baseline?: unknown
-    snap?: unknown
+    baseline?: ScenarioPhaseSpec['baseline']
+    snap?: ScenarioPhaseSpec['snap']
   }>
 }
 
@@ -94,13 +109,13 @@ export interface SessionSummaryMessage {
 }
 
 export type ClientMessage =
-  | { type: 'create_session'; name: string; scenarioId: string }
-  | { type: 'join_session'; sessionCode: string; name: string }
-  | { type: 'reconnect'; sessionCode: string; token: string }
+  | { type: 'create_session'; name: string; scenarioId: string; protocolVersion?: number }
+  | { type: 'join_session'; sessionCode: string; name: string; protocolVersion?: number }
+  | { type: 'reconnect'; sessionCode: string; token: string; protocolVersion?: number }
   | { type: 'start_scenario'; scenarioId: string }
-  | { type: 'intervene'; interventionId: string }
-  | { type: 'update_machine_settings'; settings: MachineSettingsUpdate }
-  | { type: 'set_manual_ventilation'; active: boolean }
+  | { type: 'intervene'; interventionId: string; requestId?: string }
+  | { type: 'update_machine_settings'; settings: MachineSettingsUpdate; requestId?: string }
+  | { type: 'set_manual_ventilation'; active: boolean; requestId?: string }
   | {
       type: 'override'
       mode: 'set_now' | 'set_target'
@@ -139,7 +154,16 @@ export type ServerMessage =
   | { type: 'debrief_open' }
   | SessionSummaryMessage
   | ScenarioMetadataMessage
-  | { type: 'error'; code: ErrorCode; message?: string }
+  | {
+      type: 'error'
+      code: ErrorCode
+      /** Human-facing only. Clients must switch on `code`, never parse this. */
+      message?: string
+      /** Echoes the triggering command's `requestId`, when it had one. */
+      requestId?: string
+      /** Present on `protocol_mismatch` so the client can report both versions. */
+      serverProtocolVersion?: number
+    }
 
 export type ErrorCode =
   | 'bad_json'
@@ -153,3 +177,7 @@ export type ErrorCode =
   | 'server_full'
   | 'already_connected'
   | 'rate_limited'
+  | 'protocol_mismatch'
+  | 'invalid_token'
+  | 'wrong_role'
+  | 'scenario_not_started'

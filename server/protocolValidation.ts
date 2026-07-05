@@ -9,6 +9,10 @@ const MAX_MESSAGE_BYTES = 20_000
 const sessionCodeSchema = z.string().regex(/^[A-HJ-NP-Z2-9]{6}$/)
 const nonBlankString = z.string().trim().min(1)
 const idSchema = z.string().trim().min(1)
+// Both optional for backward compatibility: an older client omits protocolVersion
+// (the server treats a missing version as legacy), and requestId is opt-in.
+const protocolVersionSchema = z.number().int().optional()
+const requestIdSchema = z.string().max(100).optional()
 
 const machineSettingsSchema = z.object({
   fio2: z.number().optional(),
@@ -37,13 +41,13 @@ const overrideValuesSchema = z.object({
 }).strict()
 
 const clientMessageSchemas = [
-  z.object({ type: z.literal('create_session'), name: nonBlankString, scenarioId: idSchema }).strict(),
-  z.object({ type: z.literal('join_session'), sessionCode: sessionCodeSchema, name: nonBlankString }).strict(),
-  z.object({ type: z.literal('reconnect'), sessionCode: sessionCodeSchema, token: nonBlankString }).strict(),
+  z.object({ type: z.literal('create_session'), name: nonBlankString, scenarioId: idSchema, protocolVersion: protocolVersionSchema }).strict(),
+  z.object({ type: z.literal('join_session'), sessionCode: sessionCodeSchema, name: nonBlankString, protocolVersion: protocolVersionSchema }).strict(),
+  z.object({ type: z.literal('reconnect'), sessionCode: sessionCodeSchema, token: nonBlankString, protocolVersion: protocolVersionSchema }).strict(),
   z.object({ type: z.literal('start_scenario'), scenarioId: idSchema }).strict(),
-  z.object({ type: z.literal('intervene'), interventionId: idSchema }).strict(),
-  z.object({ type: z.literal('update_machine_settings'), settings: machineSettingsSchema }).strict(),
-  z.object({ type: z.literal('set_manual_ventilation'), active: z.boolean() }).strict(),
+  z.object({ type: z.literal('intervene'), interventionId: idSchema, requestId: requestIdSchema }).strict(),
+  z.object({ type: z.literal('update_machine_settings'), settings: machineSettingsSchema, requestId: requestIdSchema }).strict(),
+  z.object({ type: z.literal('set_manual_ventilation'), active: z.boolean(), requestId: requestIdSchema }).strict(),
   z.object({
     type: z.literal('override'),
     mode: z.enum(['set_now', 'set_target']),

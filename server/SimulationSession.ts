@@ -149,7 +149,7 @@ export class SimulationSession {
   ): JoinResult {
     const clientId = this.tokenToClientId.get(token)
     const client = clientId ? this.clients.get(clientId) : undefined
-    if (!client) return { ok: false, code: 'unauthorized' }
+    if (!client) return { ok: false, code: 'invalid_token' }
 
     const wasEmpty = ![...this.clients.values()].some(entry => entry.connected)
 
@@ -237,6 +237,11 @@ export class SimulationSession {
     this.broadcastState(serializeState(this.engine))
   }
 
+  /** Send a coded error to one client, echoing the command's requestId if any. */
+  private sendCommandError(client: ClientRecord, code: ErrorCode, requestId?: string): void {
+    client.send({ type: 'error', code, requestId })
+  }
+
   private recordAction(entry: ActionLogEntry): void {
     this.actionLog.push(entry)
     while (this.actionLog.length > MAX_ACTION_LOG_ENTRIES) {
@@ -249,7 +254,7 @@ export class SimulationSession {
     const client = this.clients.get(clientId)
     if (!client) return
     if (client.role !== 'trainer' && TRAINER_ONLY_MESSAGES.has(message.type)) {
-      client.send({ type: 'error', code: 'unauthorized', message: 'Only the trainer can do that.' })
+      client.send({ type: 'error', code: 'wrong_role', message: 'Only the trainer can do that.' })
       return
     }
 
@@ -259,8 +264,12 @@ export class SimulationSession {
     }
 
     if (message.type === 'intervene') {
+      if (!this.engine) {
+        this.sendCommandError(client, 'scenario_not_started', message.requestId)
+        return
+      }
       const intervention = INTERVENTION_MAP.get(message.interventionId)
-      if (intervention && this.engine) {
+      if (intervention) {
         const before = this.engine.interventionList.length
         this.engine.applyIntervention(intervention)
         const accepted = this.engine.interventionList.length > before
@@ -279,36 +288,40 @@ export class SimulationSession {
     }
 
     if (message.type === 'update_machine_settings') {
-      if (this.engine) {
-        this.engine.updateMachineSettings(message.settings)
-        this.recordAction({
-          actorName: client.name,
-          actorRole: client.role,
-          kind: 'machine',
-          text: Object.entries(message.settings)
-            .map(([key, value]) => `${key} → ${typeof value === 'number' ? Number(value.toFixed(2)) : value}`)
-            .join(', '),
-          atSec: this.engine.elapsedSeconds,
-        })
-        this.forceBroadcastState()
+      if (!this.engine) {
+        this.sendCommandError(client, 'scenario_not_started', message.requestId)
+        return
       }
+      this.engine.updateMachineSettings(message.settings)
+      this.recordAction({
+        actorName: client.name,
+        actorRole: client.role,
+        kind: 'machine',
+        text: Object.entries(message.settings)
+          .map(([key, value]) => `${key} → ${typeof value === 'number' ? Number(value.toFixed(2)) : value}`)
+          .join(', '),
+        atSec: this.engine.elapsedSeconds,
+      })
+      this.forceBroadcastState()
       return
     }
 
     if (message.type === 'set_manual_ventilation') {
-      if (this.engine) {
-        this.engine.setManualVentilation(message.active)
-        if (message.active) {
-          this.recordAction({
-            actorName: client.name,
-            actorRole: client.role,
-            kind: 'manual-vent',
-            text: 'Manual ventilation (bag squeezed)',
-            atSec: this.engine.elapsedSeconds,
-          })
-        }
-        this.forceBroadcastState()
+      if (!this.engine) {
+        this.sendCommandError(client, 'scenario_not_started', message.requestId)
+        return
       }
+      this.engine.setManualVentilation(message.active)
+      if (message.active) {
+        this.recordAction({
+          actorName: client.name,
+          actorRole: client.role,
+          kind: 'manual-vent',
+          text: 'Manual ventilation (bag squeezed)',
+          atSec: this.engine.elapsedSeconds,
+        })
+      }
+      this.forceBroadcastState()
       return
     }
 

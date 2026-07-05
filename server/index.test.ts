@@ -3,6 +3,7 @@ import { checkOrigin, createApp, createHttpServer, createHeartbeatTracker } from
 import { collectMessages, openWs, waitForMessage, waitForMessageCount } from './testUtils'
 import { SessionManager } from './SessionManager'
 import type { OriginCheckOptions } from './index'
+import { PROTOCOL_VERSION } from '../shared/protocol'
 import WebSocket from 'ws'
 
 describe('createApp', () => {
@@ -63,6 +64,38 @@ describe('createApp', () => {
     server.close()
 
     expect(reply).toEqual({ type: 'error', code: 'not_found' })
+  })
+
+  it('rejects a create_session with a mismatched protocol version', async () => {
+    const server = createHttpServer(undefined, { allowNoOrigin: true })
+    server.listen(0)
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('missing port')
+
+    const ws = await openWs(`ws://127.0.0.1:${address.port}/ws`)
+    ws.send(JSON.stringify({ type: 'create_session', name: 'Trainer', scenarioId: 'anaphylaxis', protocolVersion: 999 }))
+    const reply = await waitForMessage(ws)
+
+    ws.close()
+    server.close()
+
+    expect(reply).toMatchObject({ type: 'error', code: 'protocol_mismatch', serverProtocolVersion: PROTOCOL_VERSION })
+  })
+
+  it('accepts a create_session that omits the protocol version (legacy client)', async () => {
+    const server = createHttpServer(undefined, { allowNoOrigin: true })
+    server.listen(0)
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('missing port')
+
+    const ws = await openWs(`ws://127.0.0.1:${address.port}/ws`)
+    ws.send(JSON.stringify({ type: 'create_session', name: 'Trainer', scenarioId: 'anaphylaxis' }))
+    const reply = await waitForMessage(ws)
+
+    ws.close()
+    server.close()
+
+    expect(reply).toMatchObject({ type: 'session_created' })
   })
 
   it('rejects gameplay commands from a socket with no session', async () => {

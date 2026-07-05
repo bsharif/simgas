@@ -244,7 +244,9 @@ export function RemoteSimulationProvider({
         setSessionError({
           code: message.code,
           message: describeServerError(message.code, message.message),
-          fatal: !sessionEstablishedRef.current,
+          // A version mismatch is always fatal — the client can't recover
+          // without a page refresh, regardless of session state.
+          fatal: message.code === 'protocol_mismatch' || !sessionEstablishedRef.current,
         })
         return
       }
