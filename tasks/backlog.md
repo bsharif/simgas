@@ -1,0 +1,25 @@
+# Backlog
+
+Prioritised backlog. Move an item to `tasks/active.md` when work starts on it; append completed
+context to `docs/decisions.md` if the work involved a significant design choice.
+
+## High priority
+
+- Close remaining gaps from `docs/reviews/2026-06-11-simgas-deep-dive-review.md` not yet covered
+  by the 2026-06 reliability hardening pass (re-diff the review against `docs/current-state.md`).
+
+## Medium priority
+
+- Add UI-level automated tests — Vitest currently only covers `engine/**` and `server/**`; UI
+  correctness relies on Playwright E2E plus manual testing.
+
+## Low priority
+
+- Model additional PRD-listed monitor parameters not yet in `engine/patient.ts`: CVP depth, BIS,
+  neuromuscular monitoring, cardiac output, ICP, EEG, ventilator loops.
+
+## Ideas
+
+- Native iOS build of the physiology engine, per the PRD's original platform target.
+- Educator-facing scenario configuration UI (avoid hand-editing Markdown for simple cases).
+- Pause/rewind/replay tooling beyond the current post-scenario debrief timeline.

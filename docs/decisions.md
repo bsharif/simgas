@@ -1,0 +1,72 @@
+# Decisions
+
+ADR-style log. Always append a new entry; never edit or remove prior ones (correct a stale
+decision by adding a new entry that supersedes it, with a note pointing back).
+
+## 2026-05 — Engine stays framework-free (portable to Swift)
+
+**Decision**: `engine/` has no React, no DOM, no globals beyond
+`requestAnimationFrame`/`performance.now`. `ui/` imports from `engine/`, never the reverse.
+
+**Reasoning**: The PRD's eventual target is a native iOS app. Keeping the physiology simulation
+pure TypeScript with no framework coupling means the simulation logic can be ported to Swift
+without a rewrite of the domain model.
+
+**Alternatives considered**: Building the engine directly against React state/hooks — rejected
+because it would tie simulation logic to the web platform.
+
+**Consequences**: All engine-DOM/React bridging lives in `ui/context/SimulationContext.tsx`.
+Adding a UI-only concern (e.g. a browser API) to the engine is a deliberate violation of the
+architecture and should be avoided.
+
+## 2026-05 — Scenarios authored as Markdown + YAML, not TypeScript
+
+**Decision**: Scenarios are `.md` files with YAML frontmatter (declarative phase machine) and a
+markdown debrief body, parsed by a custom DSL in `engine/scenarios/dsl/` (hand-rolled predicate
+tokenizer/parser, not an external expression-language library).
+
+**Reasoning**: Educators/clinicians need to author and review scenarios without writing code.
+`npm run lint:scenarios` gives them fast feedback (predicate syntax, reference validity,
+reachability) without needing a TypeScript toolchain.
+
+**Alternatives considered**: Scenarios as TypeScript modules — rejected as a barrier to
+non-developer authors and clinical reviewers.
+
+**Consequences**: The DSL (`schema.ts`, `predicate.ts`, `parse.ts`, `interpret.ts`) is a
+maintenance surface in its own right; extending scenario capability means extending the DSL, not
+just writing more TypeScript.
+
+## 2026-06-11 — Trainer-trainee terminal state bypasses the routine broadcast throttle
+
+**Decision**: Routine state broadcasts are throttled to 10 Hz, but terminal scenario states
+(resolved/failed) and command-driven changes force an immediate broadcast
+(`forceBroadcastState`), bypassing the throttle.
+
+**Reasoning**: A deep-dive review (`docs/reviews/2026-06-11-simgas-deep-dive-review.md`) found
+that the final resolve/fail snap could land inside the 10 Hz throttle window, letting a trainee
+see the terminal phase before the final vitals — desynchronizing what trainer and trainee saw at
+the moment a case ended, and undermining debrief accuracy.
+
+**Alternatives considered**: Increasing the broadcast rate globally — rejected as unnecessary
+bandwidth/CPU cost for routine ticks when only terminal/command transitions are time-critical.
+
+**Consequences**: Any new server-driven state transition that trainees must see immediately
+(not just routine vitals) needs to go through `forceBroadcastState`, not the throttled path.
+
+## 2026-06 — Scenario completion requires a rubric-scored action bundle, not a single trigger
+
+**Decision**: Scenarios define `critical_actions`, `supporting_actions`, and `dangerous_actions`
+in frontmatter; `engine/rubric.ts` classifies each as done/late/missed (or performed/avoided) and
+computes time-to-first-critical-action, rather than resolving on one intervention.
+
+**Reasoning**: The same deep-dive review found that "magic button" resolution (one correct action
+ends the scenario) trains an incomplete mental model of crisis management. A rubric layer lets
+scenarios require a clinically coherent bundle and penalize/flag harmful actions.
+
+**Alternatives considered**: Keeping single-trigger resolution and relying on the debrief text
+alone to teach the full bundle — rejected as too passive; the review found this insufficient for
+exam-mode scoring.
+
+**Consequences**: Every scenario PR now needs rubric fields populated and reviewed against the
+clinical checklist in `CONTRIBUTING.md`; `scripts/lint-scenarios.ts` validates rubric action id
+references.

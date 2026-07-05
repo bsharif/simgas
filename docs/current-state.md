@@ -1,0 +1,45 @@
+# Current state
+
+Snapshot as of 2026-07-04 (last commit: `36a99e0` — mobile viewport `dvh` fix). Update this file
+whenever behaviour changes; it should always reflect what actually works today, not what's
+planned.
+
+## What works
+
+- **Solo play**: full physiology engine, 15 built-in scenarios across teaching packs, guided/exam/
+  free-play modes, configurable monitor layout, Web Audio alarms with priority escalation.
+- **Scenario DSL**: markdown scenarios with YAML frontmatter, predicate mini-language
+  (`enter_when`/`resolve_when`/`fail_when`), `npm run lint:scenarios` validation (schema,
+  references, reachability).
+- **Debrief**: clinical rubric assessment (critical/supporting/dangerous actions, time-to-action),
+  replayable vitals timeline, event log, markdown export.
+- **Trainer-trainee mode**: WebSocket rooms with join codes/QR invites, waiting-room-until-start
+  flow, authoritative server engine, trainer overrides, event injection, reconnect tokens, synced
+  dose ledger, actor-attributed action log, shared trainer-controlled debrief reveal. Terminal
+  state broadcasts bypass the routine 10 Hz throttle to avoid trainee/trainer desync (see
+  `docs/architecture.md` and `docs/reviews/2026-06-11-simgas-deep-dive-review.md`).
+- **Test coverage**: Vitest unit/integration tests for engine and server, Playwright E2E specs
+  (`e2e/room.spec.ts`, `e2e/solo.spec.ts`) covering fast-forward and debrief flows, coverage
+  reporting (`npm run coverage`), CI running lint/typecheck/test/build + a separate E2E job.
+- **Accessibility**: core screens meet WCAG AA contrast (per `3c97717`).
+- **Mobile**: trainee session viewport uses `dvh` so content isn't clipped on mobile browsers
+  (per `36a99e0`).
+
+## Partially implemented / known limitations
+
+- UI is not unit-tested — Vitest only picks up `engine/**` and `server/**`; UI correctness relies
+  on E2E coverage and manual testing.
+- No native iOS app yet — the engine is designed to be portable to Swift, but that port hasn't
+  started (see `docs/product.md` philosophy note and the PRD's iOS launch target).
+- Optional/future PRD parameters (CVP display beyond basic support, BIS, neuromuscular monitoring,
+  cardiac output, ICP, EEG, ventilator loops) are not fully modelled — check `engine/patient.ts`
+  for what's currently tracked before assuming a parameter exists.
+- No authentication or persistence beyond localStorage (monitor layout) and in-memory session
+  state — trainer-trainee rooms don't survive a server restart.
+
+## Current priorities
+
+Recent work (per git history) has focused on hardening trainer-trainee reliability, adding a
+clinical rubric layer, expanding test coverage (E2E/regression/server-integration), and closing
+accessibility/mobile gaps. See `tasks/active.md` for what's actively being worked on and
+`docs/roadmap.md` for longer-range direction.
