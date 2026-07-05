@@ -116,9 +116,11 @@ You don't need to be a programmer to run SimGas. You need three things:
 
 ### Step 1 — Install Node.js
 
-Go to [https://nodejs.org/](https://nodejs.org/) and download the **LTS**
-version for your operating system. Run the installer with default
-options. To check it worked, open **Terminal** (macOS / Linux) or
+SimGas requires **Node 20+**. If you use [nvm](https://github.com/nvm-sh/nvm),
+the repo ships an `.nvmrc` — just run `nvm use` at the project root.
+Otherwise, go to [https://nodejs.org/](https://nodejs.org/) and download
+the **LTS** version for your operating system. Run the installer with
+default options. To check it worked, open **Terminal** (macOS / Linux) or
 **Command Prompt** (Windows) and run:
 
 ```bash

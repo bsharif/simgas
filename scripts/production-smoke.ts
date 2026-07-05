@@ -20,6 +20,12 @@ child.on('exit', code => {
   if (!done) finish(1, `server exited early with code ${code ?? 'unknown'}`)
 })
 
+process.on('SIGINT', () => finish(1, 'interrupted'))
+process.on('SIGTERM', () => finish(1, 'terminated'))
+process.on('unhandledRejection', err => {
+  finish(1, `unhandled rejection: ${err}`)
+})
+
 const deadline = Date.now() + 10_000
 async function poll(): Promise<void> {
   while (Date.now() < deadline) {
