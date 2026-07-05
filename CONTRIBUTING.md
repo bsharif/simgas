@@ -24,6 +24,12 @@ crisis simulator. Contributions fall into two broad groups — **code** and
    browser globals so it can be ported to Swift.
 5. New engine behaviour needs tests under `engine/**/*.test.ts` (vitest,
    node environment). Server behaviour is tested under `server/`.
+6. **Reference material / binary assets.** Don't commit machine-generated
+   build artefacts (`*.tsbuildinfo` and similar are git-ignored). Keep
+   small reference documents (a few hundred KB) in `docs/` and link them
+   from a doc so their purpose is discoverable; for large files (multi-MB
+   PDFs, media) prefer linking out to an external source over committing
+   them, since binaries live in every clone forever.
 
 ## Scenario contributions
 
