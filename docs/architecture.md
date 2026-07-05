@@ -115,6 +115,14 @@ would clobber every drug delta on the next tick.
 - `SessionManager.ts` owns the room registry (join codes, roster); `protocolValidation.ts` is the
   Zod-backed gate on every inbound client message; `serializeState.ts` converts engine state to
   the wire format in `shared/protocol.ts`. See `docs/api.md` for the message catalogue.
+- **Scenario loading** (`loadScenarios.ts`): scenario `.md` files are read + parsed **once** into a
+  spec cache at boot (`initScenarioCache`, called from `index.ts` — fails fast, naming the file, on
+  a malformed scenario). `start_scenario` then calls `buildScenario(id)`, an in-memory lookup that
+  constructs a **fresh** `Scenario` per room via `specToScenario(spec)` — no disk I/O on the hot
+  path and no interpreter state shared across rooms (the built `Scenario` is stateful; the cached
+  spec is not). The scenarios directory resolves relative to the module (`SCENARIOS_DIR` override,
+  else walked up from `server/` or `dist/server/`), **not** `process.cwd()`, so the built server
+  runs from any working directory.
 
 ## Scenarios (`scenarios/`)
 

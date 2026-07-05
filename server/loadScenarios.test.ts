@@ -1,5 +1,20 @@
-import { describe, expect, it } from 'vitest'
-import { loadScenarios } from './loadScenarios'
+import { afterEach, describe, expect, it } from 'vitest'
+import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import {
+  buildScenario,
+  initScenarioCache,
+  loadScenarioSpecs,
+  loadScenarios,
+  resetScenarioCache,
+  resolveScenariosDir,
+} from './loadScenarios'
+
+afterEach(() => {
+  resetScenarioCache()
+  delete process.env.SCENARIOS_DIR
+})
 
 describe('loadScenarios', () => {
   it('loads markdown scenarios and exposes trainer metadata', () => {
@@ -60,5 +75,80 @@ describe('loadScenarios', () => {
     expect(anaphylaxis?.metadata.debriefBody).toContain('# Anaphylaxis')
     expect(anaphylaxis?.metadata.qrh).toContain('Anaphylaxis')
     expect(anaphylaxis?.metadata.rubric?.critical_actions?.map(action => action.id)).toContain('adrenaline-1|adrenaline-10')
+  })
+
+  it('resolves the scenarios directory independent of process.cwd()', () => {
+    const original = process.cwd()
+    const scratch = mkdtempSync(join(tmpdir(), 'simgas-cwd-'))
+    try {
+      process.chdir(scratch)
+      // No scenarios/ dir under the temp cwd, yet loading still works because
+      // resolution is relative to the module, not the working directory.
+      const scenarios = loadScenarios()
+      expect(scenarios.find(entry => entry.scenario.id === 'anaphylaxis')).toBeDefined()
+    } finally {
+      process.chdir(original)
+      rmSync(scratch, { recursive: true, force: true })
+    }
+  })
+
+  it('honours the SCENARIOS_DIR override', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'simgas-scen-'))
+    try {
+      const realDir = resolveScenariosDir()
+      cpSync(join(realDir, 'anaphylaxis.md'), join(dir, 'anaphylaxis.md'))
+      process.env.SCENARIOS_DIR = dir
+
+      const count = initScenarioCache()
+      expect(count).toBe(1)
+      expect(buildScenario('anaphylaxis')).toBeDefined()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('buildScenario performs no disk I/O after the cache is initialised', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'simgas-noio-'))
+    const realDir = resolveScenariosDir()
+    cpSync(join(realDir, 'anaphylaxis.md'), join(dir, 'anaphylaxis.md'))
+
+    initScenarioCache(dir)
+    // Delete the source directory entirely — a cached lookup must not touch it.
+    rmSync(dir, { recursive: true, force: true })
+
+    const built = buildScenario('anaphylaxis')
+    expect(built).toBeDefined()
+    expect(built?.scenario.id).toBe('anaphylaxis')
+  })
+
+  it('builds a fresh Scenario per call so two rooms never share interpreter state', () => {
+    initScenarioCache()
+    const a = buildScenario('anaphylaxis')
+    const b = buildScenario('anaphylaxis')
+    expect(a).toBeDefined()
+    expect(b).toBeDefined()
+    // Distinct Scenario instances — separate interpreter closures/state.
+    expect(a?.scenario).not.toBe(b?.scenario)
+  })
+
+  it('returns undefined for an unknown scenario id', () => {
+    initScenarioCache()
+    expect(buildScenario('does-not-exist')).toBeUndefined()
+  })
+
+  it('fails fast naming the file when a scenario cannot be parsed', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'simgas-bad-'))
+    try {
+      writeFileSync(join(dir, 'broken.md'), '---\nnot: [valid, scenario\n---\nbody')
+      expect(() => loadScenarioSpecs(dir)).toThrow(/broken\.md/)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('loads every committed scenario file without error', () => {
+    const dir = resolveScenariosDir()
+    const fileCount = readdirSync(dir).filter(entry => entry.endsWith('.md')).length
+    expect(loadScenarioSpecs(dir).size).toBe(fileCount)
   })
 })

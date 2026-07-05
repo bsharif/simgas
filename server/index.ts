@@ -7,6 +7,7 @@ import { parseClientMessage } from './protocolValidation'
 import { SessionManager } from './SessionManager'
 import type { ServerMessage } from '../shared/protocol'
 import { freshRateLimiterState, rateLimiterConsume, type RateLimiterState } from './rateLimit'
+import { initScenarioCache, resolveScenariosDir } from './loadScenarios'
 
 const DEFAULT_PORT = 4174
 const PING_EVERY_MS = 20_000
@@ -310,6 +311,16 @@ function shouldStartServer(): boolean {
 }
 
 if (shouldStartServer()) {
+  // Fail fast at boot on a malformed scenario rather than when a trainer
+  // clicks Start mid-lesson; also amortizes all scenario disk I/O + parsing.
+  try {
+    const count = initScenarioCache()
+    console.log(`Loaded ${count} scenarios from ${resolveScenariosDir()}`)
+  } catch (err) {
+    console.error(`Failed to load scenarios: ${err instanceof Error ? err.message : String(err)}`)
+    process.exit(1)
+  }
+
   const port = Number(process.env.PORT ?? DEFAULT_PORT)
   createHttpServer().listen(port, () => {
     console.log(`SimGas server listening on ${port}`)

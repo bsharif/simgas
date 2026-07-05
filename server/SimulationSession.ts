@@ -12,7 +12,7 @@ import type {
   SessionSummaryMessage,
 } from '../shared/protocol'
 import type { SimulationPhase } from '../engine/physiology'
-import { loadScenarios } from './loadScenarios'
+import { buildScenario } from './loadScenarios'
 import { serializeState } from './serializeState'
 
 export interface SessionClient {
@@ -406,7 +406,9 @@ export class SimulationSession {
   }
 
   private startScenario(scenarioId: string): void {
-    const serverScenario = loadScenarios().find(entry => entry.scenario.id === scenarioId)
+    // buildScenario is a cached-spec lookup that constructs a fresh Scenario
+    // (fresh interpreter state) — no disk I/O, no state shared across rooms.
+    const serverScenario = buildScenario(scenarioId)
     if (!serverScenario) {
       this.sendToRole('trainer', { type: 'error', code: 'not_found', message: `Unknown scenario '${scenarioId}'.` })
       return

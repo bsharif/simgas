@@ -1,5 +1,6 @@
-import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Scenario } from '../engine/scenario'
 import { specToScenario } from '../engine/scenarios/dsl/interpret'
 import { parseScenarioFile } from '../engine/scenarios/dsl/parse'
@@ -8,6 +9,17 @@ import type { ScenarioMetadataMessage } from '../shared/protocol'
 
 export interface ServerScenario {
   scenario: Scenario
+  spec: ScenarioSpec
+  debriefBody: string
+  metadata: ScenarioMetadataMessage
+}
+
+/**
+ * Parsed-once scenario content. The stateful `Scenario` (interpreter closure
+ * with per-run state) is deliberately NOT cached — it is rebuilt fresh per
+ * `start_scenario` so two rooms never share phase state.
+ */
+interface CachedScenario {
   spec: ScenarioSpec
   debriefBody: string
   metadata: ScenarioMetadataMessage
@@ -55,24 +67,109 @@ function toMetadata(spec: ScenarioSpec, debriefBody: string): ScenarioMetadataMe
   }
 }
 
-export function loadScenarios(rootDir = process.cwd()): ServerScenario[] {
-  const scenariosDir = join(rootDir, 'scenarios')
-  const entries = readdirSync(scenariosDir)
+/**
+ * Resolve the scenarios directory independently of `process.cwd()` so the
+ * built server (`node dist/server/index.js`) works when launched from
+ * anywhere — a systemd unit, a process manager, or a double-click.
+ *
+ * Order: `SCENARIOS_DIR` env override, then the `scenarios/` dir found by
+ * walking up from this module (covers both `server/` under tsx dev and
+ * `dist/server/` under the tsup bundle).
+ */
+export function resolveScenariosDir(): string {
+  const override = process.env.SCENARIOS_DIR
+  if (override) return override
+
+  const here = dirname(fileURLToPath(import.meta.url))
+  const candidates = [
+    join(here, '..', 'scenarios'), // dev: server/loadScenarios.ts
+    join(here, '..', '..', 'scenarios'), // prod: dist/server/index.js
+    join(here, '..', '..', '..', 'scenarios'),
+  ]
+  const found = candidates.find(dir => existsSync(dir))
+  // Fall back to the dev layout so any error message names a real path.
+  return found ?? candidates[0]
+}
+
+/**
+ * Read and parse every `.md` scenario in `dir` once. Throws on the first
+ * file that fails to parse, naming the file — so a malformed scenario fails
+ * fast at boot rather than when a trainer clicks Start mid-lesson.
+ */
+export function loadScenarioSpecs(dir = resolveScenariosDir()): Map<string, CachedScenario> {
+  const entries = readdirSync(dir)
     .filter(entry => entry.endsWith('.md'))
     .sort((a, b) => a.localeCompare(b))
 
-  return entries.map(entry => {
-    const filePath = join(scenariosDir, entry)
+  const specs = new Map<string, CachedScenario>()
+  for (const entry of entries) {
+    const filePath = join(dir, entry)
     const source = readFileSync(filePath, 'utf8')
-    const { spec, body } = parseScenarioFile(source, filePath)
-    const scenario = specToScenario(spec)
-    scenario.debriefBody = body
-
-    return {
-      scenario,
-      spec,
-      debriefBody: body,
-      metadata: toMetadata(spec, body),
+    let parsed: ReturnType<typeof parseScenarioFile>
+    try {
+      parsed = parseScenarioFile(source, filePath)
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err)
+      throw new Error(`Failed to parse scenario '${entry}': ${message}`, { cause: err })
     }
-  })
+    specs.set(parsed.spec.id, {
+      spec: parsed.spec,
+      debriefBody: parsed.body,
+      metadata: toMetadata(parsed.spec, parsed.body),
+    })
+  }
+  return specs
+}
+
+let cache: Map<string, CachedScenario> | null = null
+
+function getCache(): Map<string, CachedScenario> {
+  if (!cache) cache = loadScenarioSpecs()
+  return cache
+}
+
+/**
+ * Eagerly (re)load the process-wide scenario cache. Call once at server boot
+ * so parse failures surface immediately; returns the number of scenarios
+ * loaded. Throws (with the offending file named) on any parse failure.
+ */
+export function initScenarioCache(dir?: string): number {
+  cache = loadScenarioSpecs(dir)
+  return cache.size
+}
+
+/** Test-only: drop the cache so the next access reloads from disk. */
+export function resetScenarioCache(): void {
+  cache = null
+}
+
+function buildFrom(cached: CachedScenario): ServerScenario {
+  const scenario = specToScenario(cached.spec)
+  scenario.debriefBody = cached.debriefBody
+  return {
+    scenario,
+    spec: cached.spec,
+    debriefBody: cached.debriefBody,
+    metadata: cached.metadata,
+  }
+}
+
+/**
+ * Build a fresh `Scenario` (fresh interpreter state) for `id` from the cached
+ * spec — a pure in-memory lookup + construct, no disk I/O. Returns undefined
+ * for an unknown id.
+ */
+export function buildScenario(id: string): ServerScenario | undefined {
+  const cached = getCache().get(id)
+  return cached ? buildFrom(cached) : undefined
+}
+
+/**
+ * All scenarios, each with a freshly-built `Scenario`. Retained for tooling
+ * and tests; the server hot path uses `buildScenario(id)`. Passing an explicit
+ * `dir` bypasses the cache (used by tests with a temp directory).
+ */
+export function loadScenarios(dir?: string): ServerScenario[] {
+  const specs = dir ? loadScenarioSpecs(dir) : getCache()
+  return [...specs.values()].map(buildFrom)
 }
