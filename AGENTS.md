@@ -71,12 +71,12 @@ tasks/        Active work and backlog tracking (this system)
 
 ## Build and lint commands
 
-- `npm run dev` — Vite dev server (client only). `npm run dev:full` runs client + WebSocket
-  server together.
+- `npm run dev` — Vite dev server + WebSocket server (full stack). `npm run dev:client` for
+  client-only work.
 - `npm run build` — type-checks (`tsc -b`) then builds client (Vite) and server (`tsup`).
 - `npm run typecheck` — `tsc -b` only.
 - `npm run lint` — ESLint over the repo.
-- A pre-commit hook (`simple-git-hooks`) runs `lint` + `typecheck` before every commit. Only
+- A pre-commit hook (`simple-git-hooks`) runs `lint` + `typecheck` + `lint:scenarios` before every commit. Only
   bypass with `SKIP_SIMPLE_GIT_HOOKS=1` in a genuine emergency.
 - Before opening a PR, run: `npm run lint && npm run typecheck && npm test && npm run lint:scenarios && npm run build`.
 

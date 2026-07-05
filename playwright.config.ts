@@ -1,7 +1,7 @@
 import { defineConfig, devices } from '@playwright/test'
 
 /**
- * E2E tests run against the full dev stack (`dev:full` = Vite client on 5173
+ * E2E tests run against the full dev stack (`npm run dev` = Vite client on 5173
  * proxying `/ws` to the websocket server on 4174). Specs live in `e2e/` and
  * use the `.spec.ts` suffix so Vitest (which only collects `*.test.ts`) never
  * picks them up.
@@ -21,7 +21,7 @@ export default defineConfig({
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
   ],
   webServer: {
-    command: 'npm run dev:full',
+    command: 'npm run dev',
     url: 'http://localhost:5173',
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

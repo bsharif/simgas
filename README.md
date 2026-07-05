@@ -44,8 +44,10 @@ fast enough the patient recovers; if you don't, the scenario ends and you
 get a debrief showing what was done, what was missed, and what the
 correct management looks like.
 
-The whole thing runs in your browser. No backend, no patient data, no
-network needed once the page is loaded.
+In solo mode the whole thing runs in your browser — no backend, no patient
+data, no network needed once the page is loaded. For group teaching with
+trainer–trainee rooms you'll need a small Node server
+([docs/local-network-setup.md](docs/local-network-setup.md)).
 
 ## Who is it for?
 
@@ -383,6 +385,27 @@ is something that serves `index.html` with the assets next to it.
 > [docs/local-network-setup.md](docs/local-network-setup.md) — it's one
 > command and works offline.
 
+### Hosting rooms on the internet
+
+For group teaching where trainees aren't on the same Wi-Fi, run the
+production Node server on a machine with a public IP:
+
+1. Build the app: `npm run build`
+2. Start the server: `npm start` (or `PORT=3000 npm start` for a custom
+   port; defaults to 4174).
+3. Point a reverse proxy (nginx, Caddy, Cloudflare Tunnel) at the server
+   port, or run directly on a VPS that can accept WebSocket connections.
+4. Trainees browse to your public URL.
+
+**Requirements:** Node.js 20+, a host that supports WebSocket upgrades
+(most VPS and PaaS offerings do — check that your reverse proxy or
+load balancer isn't stripping the `Upgrade` header). The server is
+stateless (sessions live in memory), so horizontal scaling needs
+sticky sessions or a shared session store.
+
+Known-good platforms: **Fly.io**, **Railway**, **Render**, any **VPS**
+with Node + nginx/Caddy.
+
 ### Configuring for a non-root path
 
 If you're hosting at e.g. `example.com/simgas/` rather than the root, set
@@ -403,8 +426,10 @@ export default defineConfig({
   network calls during a scenario. Hosting it is GDPR-trivial.
 - The build is ~430 kB of JS / 130 kB gzipped. Any free static tier will
   comfortably handle hundreds of concurrent users.
-- Once Phase 4 (multi-user realtime) lands you'll also need a Supabase
-  project for room state; the static bundle alone won't do realtime.
+- Trainer–trainee rooms (multi-user realtime) are powered by a small
+  Node WebSocket server (`server/`). For a teaching room on a local
+  network, follow [docs/local-network-setup.md](docs/local-network-setup.md);
+  for hosting rooms on the internet, see below.
 
 ---
 
@@ -449,12 +474,19 @@ scripts/                  Authoring tools (lint-scenarios.ts)
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Start the Vite dev server with hot reload |
-| `npm run build` | Type-check (`tsc -b`) then build a production bundle to `dist/` |
+| `npm run dev` | Start the Vite dev server + WebSocket server with hot reload (full stack) |
+| `npm run dev:client` | Start the Vite dev server only (client-only development) |
+| `npm run dev:server` | Start the WebSocket server only (server-only development) |
+| `npm run build` | Type-check (`tsc -b`) then build a production bundle to `dist/` + server |
+| `npm run start` | Run the production server from `dist/` (serve app + WebSocket) |
 | `npm run lint` | ESLint over the repo |
 | `npm run lint:scenarios` | Validate all `.md` scenarios |
 | `npm run typecheck` | Type-check only (used by the pre-commit hook) |
 | `npm run test` | Run the Vitest test suite |
+| `npm run test:e2e` | Run Playwright E2E tests |
+| `npm run test:e2e:ui` | Run Playwright E2E tests with the interactive UI runner |
+| `npm run coverage` | Run Vitest with test coverage |
+| `npm run smoke:production` | Run the production smoke test against a built bundle |
 | `npm run preview` | Serve the production build locally for spot-checking |
 
 ### Monitor internals

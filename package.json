@@ -4,10 +4,9 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "concurrently \"npm run dev:client\" \"npm run dev:server\"",
     "dev:client": "vite",
     "dev:server": "tsx watch server/index.ts",
-    "dev:full": "concurrently \"npm run dev:client\" \"npm run dev:server\"",
     "build": "tsc -b && vite build && tsup",
     "lint": "eslint .",
     "preview": "vite preview",
@@ -23,7 +22,7 @@
     "smoke:production": "tsx scripts/production-smoke.ts"
   },
   "simple-git-hooks": {
-    "pre-commit": "npm run lint && npm run typecheck"
+    "pre-commit": "npm run lint && npm run typecheck && npm run lint:scenarios"
   },
   "dependencies": {
     "express": "^5.1.0",
