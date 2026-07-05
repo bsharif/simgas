@@ -44,6 +44,9 @@ interface IntervalRuntime {
   cancelFrame: (handle: unknown) => void
 }
 
+const MAX_EVENT_LOG_ENTRIES = 500
+const MAX_ACTION_LOG_ENTRIES = 500
+
 const TRAINER_ONLY_MESSAGES = new Set<ClientMessage['type']>([
   'start_scenario',
   'override',
@@ -176,6 +179,9 @@ export class SimulationSession {
 
   recordEvent(text: string): void {
     this.eventLog.push(text)
+    while (this.eventLog.length > MAX_EVENT_LOG_ENTRIES) {
+      this.eventLog.shift()
+    }
     this.broadcast({ type: 'event', text })
   }
 
@@ -213,6 +219,9 @@ export class SimulationSession {
 
   private recordAction(entry: ActionLogEntry): void {
     this.actionLog.push(entry)
+    while (this.actionLog.length > MAX_ACTION_LOG_ENTRIES) {
+      this.actionLog.shift()
+    }
     this.sendToRole('trainer', { type: 'action', entry })
   }
 

@@ -152,3 +152,4 @@ export type ErrorCode =
   | 'internal_error'
   | 'server_full'
   | 'already_connected'
+  | 'rate_limited'

@@ -519,4 +519,70 @@ describe('SimulationSession', () => {
       vi.useRealTimers()
     }
   })
+
+  it('caps eventLog at 500 entries and retains the most recent ones', () => {
+    const session = new SimulationSession({ code: '7K3M9P', trainerName: 'Trainer', scenarioId: 'anaphylaxis' })
+
+    for (let i = 0; i < 600; i++) {
+      session.recordEvent(`Event ${i}`)
+    }
+
+    const trainee = collect()
+    session.joinTrainee('John', trainee.send)
+
+    const snapshot = trainee.messages.find(m => m.type === 'event_log_snapshot')
+    if (!snapshot || snapshot.type !== 'event_log_snapshot') throw new Error('missing snapshot')
+    expect(snapshot.events).toHaveLength(500)
+    expect(snapshot.events[0]).toBe('Event 100')
+    expect(snapshot.events[499]).toBe('Event 599')
+  })
+
+  it('caps actionLog at 500 entries and retains the most recent ones', () => {
+    vi.useFakeTimers()
+    try {
+      const session = new SimulationSession({ code: '7K3M9P', trainerName: 'Trainer', scenarioId: 'anaphylaxis' })
+      const trainer = collect()
+      const connection = session.connectTrainer(trainer.send)
+      session.handleClientMessage(connection.clientId, { type: 'start_scenario', scenarioId: 'anaphylaxis' })
+
+      for (let i = 0; i < 600; i++) {
+        session.handleClientMessage(connection.clientId, { type: 'add_note', text: `Note ${i}` })
+      }
+
+      // action_log_snapshot is only sent on reconnect for trainers
+      const rejoin = collect()
+      session.reconnect(connection.token, rejoin.send)
+
+      const snapshot = rejoin.messages.find(m => m.type === 'action_log_snapshot')
+      if (!snapshot || snapshot.type !== 'action_log_snapshot') throw new Error('missing action_log_snapshot')
+      expect(snapshot.entries).toHaveLength(500)
+      expect(snapshot.entries[0].text).toBe('Note 100')
+      expect(snapshot.entries[499].text).toBe('Note 599')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('catch-up snapshot respects the cap', () => {
+    vi.useFakeTimers()
+    try {
+      const session = new SimulationSession({ code: '7K3M9P', trainerName: 'Trainer', scenarioId: 'anaphylaxis' })
+      const trainer = collect()
+      const connection = session.connectTrainer(trainer.send)
+      session.handleClientMessage(connection.clientId, { type: 'start_scenario', scenarioId: 'anaphylaxis' })
+
+      for (let i = 0; i < 600; i++) {
+        session.handleClientMessage(connection.clientId, { type: 'add_note', text: `Note ${i}` })
+      }
+
+      const rejoin = collect()
+      session.reconnect(connection.token, rejoin.send)
+
+      const snapshot = rejoin.messages.find(m => m.type === 'action_log_snapshot')
+      if (!snapshot || snapshot.type !== 'action_log_snapshot') throw new Error('missing action_log_snapshot')
+      expect(snapshot.entries).toHaveLength(500)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

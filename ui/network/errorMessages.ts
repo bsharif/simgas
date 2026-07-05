@@ -24,5 +24,7 @@ export function describeServerError(code: ErrorCode, message?: string): string {
       return 'The server is at capacity. Please try again in a few minutes.'
     case 'already_connected':
       return 'This connection is already in a session. Open a new tab to join or create another.'
+    case 'rate_limited':
+      return 'You are sending requests too quickly. Please slow down and try again.'
   }
 }

@@ -92,3 +92,38 @@ Sessions live in the laptop's memory and vanish when the server stops.
 Nothing is written to disk, no analytics are sent, and no accounts exist.
 Use display names, not patient or learner identifiers, if your governance
 requires it.
+
+## Security configuration
+
+The WebSocket server applies security defaults that work out of the box on
+a LAN. For custom networks you can override them with environment variables.
+
+### `ALLOWED_ORIGINS`
+
+Comma-separated list of additional hostnames from which browser-based
+clients may connect. By default the server accepts connections from
+`localhost`, `127.0.0.1`, `::1`, and the same host the server is running
+on (the laptop's LAN IP). Set this if you need to allow a reverse-proxy
+or a development origin (e.g. Vite dev server at `localhost:5173`).
+
+```bash
+ALLOWED_ORIGINS="proxy.myorg.lan" npm start
+```
+
+### `ALLOW_NO_ORIGIN`
+
+Set to `"true"` to allow WebSocket connections that carry no `Origin`
+header (non-browser clients, scripts, or old WebSocket libraries). Off
+by default.
+
+```bash
+ALLOW_NO_ORIGIN=true npm start
+```
+
+### Rate limits
+
+- Per-socket message rate: 20 messages/second sustained, 40 burst.
+  Exceeding it returns `rate_limited` and repeated abuse closes the socket.
+- Per-IP join-attempt rate: 10 create/join/reconnect attempts per minute.
+  These limits are designed to be permissive during normal teaching use
+  (30 trainees dosing simultaneously).

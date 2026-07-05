@@ -6,11 +6,18 @@ import { WebSocketServer } from 'ws'
 import { parseClientMessage } from './protocolValidation'
 import { SessionManager } from './SessionManager'
 import type { ServerMessage } from '../shared/protocol'
+import { freshRateLimiterState, rateLimiterConsume, type RateLimiterState } from './rateLimit'
 
 const DEFAULT_PORT = 4174
 const PING_EVERY_MS = 20_000
 const STALE_AFTER_MS = 45_000
 const CLEANUP_EVERY_MS = 30_000
+const WS_MAX_PAYLOAD = 32_000
+const SOCKET_MSG_BURST = 40
+const SOCKET_MSG_RATE_PER_SEC = 20
+const JOIN_MAX_PER_MINUTE = 10
+const JOIN_REFILL_PER_SEC = JOIN_MAX_PER_MINUTE / 60
+const STRIKE_LIMIT = 5
 
 interface HeartbeatSocket {
   ping: () => void
@@ -21,6 +28,11 @@ interface HeartbeatOptions {
   now?: () => number
   pingEveryMs?: number
   staleAfterMs?: number
+}
+
+export interface OriginCheckOptions {
+  allowNoOrigin?: boolean
+  allowedOrigins?: string[]
 }
 
 export function createHeartbeatTracker(options: HeartbeatOptions = {}) {
@@ -61,6 +73,54 @@ function sendJson(ws: { send: (data: string) => void }, message: ServerMessage):
   ws.send(JSON.stringify(message))
 }
 
+export function checkOrigin(
+  origin: string | undefined,
+  host: string | undefined,
+  options: OriginCheckOptions = {},
+): { allowed: boolean; code: number; message: string } {
+  if (!origin || origin === 'null') {
+    return {
+      allowed: options.allowNoOrigin === true,
+      code: 403,
+      message: options.allowNoOrigin ? '' : 'Origin required',
+    }
+  }
+
+  let originHostname: string
+  try {
+    originHostname = new URL(origin).hostname
+  } catch {
+    return { allowed: false, code: 403, message: 'Invalid origin' }
+  }
+
+  if (host) {
+    const hostName = host.split(':')[0]
+    if (originHostname === hostName) return { allowed: true, code: 0, message: '' }
+  }
+
+  if (
+    originHostname === 'localhost' ||
+    originHostname === '127.0.0.1' ||
+    originHostname === '::1' ||
+    originHostname === '[::1]'
+  ) {
+    return { allowed: true, code: 0, message: '' }
+  }
+
+  if (options.allowedOrigins?.includes(originHostname)) {
+    return { allowed: true, code: 0, message: '' }
+  }
+
+  return { allowed: false, code: 403, message: 'Origin not allowed' }
+}
+
+function readOriginOptions(): OriginCheckOptions {
+  const envOrigins = process.env.ALLOWED_ORIGINS
+  const allowNoOrigin = process.env.ALLOW_NO_ORIGIN === 'true'
+  const allowedOrigins = envOrigins ? envOrigins.split(',').map(s => s.trim()).filter(Boolean) : []
+  return { allowNoOrigin, allowedOrigins }
+}
+
 export function createApp(): express.Express {
   const app = express()
   const serverDir = dirname(fileURLToPath(import.meta.url))
@@ -78,12 +138,32 @@ export function createApp(): express.Express {
   return app
 }
 
-export function createHttpServer(sessions?: SessionManager): ReturnType<typeof createServer> {
+export function createHttpServer(
+  sessions?: SessionManager,
+  originOptions?: OriginCheckOptions,
+): ReturnType<typeof createServer> {
   const app = createApp()
   const server = createServer(app)
-  const wss = new WebSocketServer({ server, path: '/ws' })
+  const originCheck = originOptions ?? readOriginOptions()
+
+  const wss = new WebSocketServer({
+    server,
+    path: '/ws',
+    maxPayload: WS_MAX_PAYLOAD,
+    verifyClient: (info, cb) => {
+      const origin = info.origin
+      const host = info.req.headers.host
+      const result = checkOrigin(origin, host, originCheck)
+      cb(result.allowed, result.code, result.message)
+    },
+  })
+
   const sessionsManager = sessions ?? new SessionManager()
   const connections = new Map<object, { sessionCode: string; clientId: string }>()
+  const ipBySocket = new Map<object, string>()
+  const socketLimiter = new Map<object, { state: RateLimiterState; strikes: number }>()
+  const joinLimitByIp = new Map<string, RateLimiterState>()
+
   const heartbeat = createHeartbeatTracker()
   const heartbeatInterval = setInterval(() => heartbeat.check(), PING_EVERY_MS)
   const cleanupInterval = setInterval(() => sessionsManager.cleanup(), CLEANUP_EVERY_MS)
@@ -97,12 +177,34 @@ export function createHttpServer(sessions?: SessionManager): ReturnType<typeof c
     wss.close()
   })
 
-  wss.on('connection', ws => {
+  wss.on('connection', (ws, req) => {
+    const ip = req.socket.remoteAddress ?? 'unknown'
+    ipBySocket.set(ws, ip)
     heartbeat.track(ws)
     ws.on('pong', () => heartbeat.markAlive(ws))
+    // `ws` emits 'error' on protocol violations such as an oversized frame
+    // (maxPayload breach → RangeError, socket then auto-closes with 1009).
+    // Without a listener Node rethrows it as an uncaught exception and takes
+    // the whole server down — the opposite of what maxPayload is for.
+    ws.on('error', err => {
+      console.error('socket error:', err instanceof Error ? err.message : err)
+    })
 
     ws.on('message', data => {
       try {
+        const record = socketLimiter.get(ws) ?? { state: freshRateLimiterState(SOCKET_MSG_BURST), strikes: 0 }
+        if (!socketLimiter.has(ws)) socketLimiter.set(ws, record)
+
+        if (!rateLimiterConsume(record.state, SOCKET_MSG_BURST, SOCKET_MSG_RATE_PER_SEC, Date.now())) {
+          record.strikes++
+          sendJson(ws, { type: 'error', code: 'rate_limited', message: 'Too many messages' })
+          if (record.strikes >= STRIKE_LIMIT) {
+            ws.close(1008, 'Rate limit exceeded')
+          }
+          return
+        }
+        record.strikes = 0
+
         const parsed = parseClientMessage(data.toString())
         if (!parsed.ok) {
           sendJson(ws, { type: 'error', code: parsed.code })
@@ -114,6 +216,13 @@ export function createHttpServer(sessions?: SessionManager): ReturnType<typeof c
         if (message.type === 'create_session' || message.type === 'join_session' || message.type === 'reconnect') {
           if (connections.has(ws)) {
             sendJson(ws, { type: 'error', code: 'already_connected' })
+            return
+          }
+
+          const joinState = joinLimitByIp.get(ip) ?? freshRateLimiterState(JOIN_MAX_PER_MINUTE)
+          if (!joinLimitByIp.has(ip)) joinLimitByIp.set(ip, joinState)
+          if (!rateLimiterConsume(joinState, JOIN_MAX_PER_MINUTE, JOIN_REFILL_PER_SEC, Date.now())) {
+            sendJson(ws, { type: 'error', code: 'rate_limited', message: 'Too many join attempts' })
             return
           }
         }
@@ -183,6 +292,8 @@ export function createHttpServer(sessions?: SessionManager): ReturnType<typeof c
 
     ws.on('close', () => {
       heartbeat.untrack(ws)
+      socketLimiter.delete(ws)
+      ipBySocket.delete(ws)
       const connection = connections.get(ws)
       if (!connection) return
       connections.delete(ws)

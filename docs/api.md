@@ -16,6 +16,9 @@ a local-network teaching tool, not a hosted multi-tenant service.
 - Heartbeat: server pings every 20s (`PING_EVERY_MS`) and terminates a socket after 45s of
   silence (`STALE_AFTER_MS`).
 - Roles: `trainer` (creates the room, controls the scenario) or `trainee` (joins with a code).
+- Rate limiting: per-socket message rate (20/s sustained, 40 burst) and per-IP join-attempt rate (10/min). Breaching either returns `rate_limited`; repeated breaches close the socket.
+- Origin verification: browser clients must originate from the same host, localhost, or an origin listed in `ALLOWED_ORIGINS`. Non-browser clients (no Origin header) must set `ALLOW_NO_ORIGIN=true`. See `docs/local-network-setup.md`.
+- Max WebSocket frame: 32 KB — aligned with the application-level `MAX_MESSAGE_BYTES` cap in `server/protocolValidation.ts`.
 
 ## Client → server messages (`ClientMessage`)
 
@@ -51,7 +54,7 @@ a local-network teaching tool, not a hosted multi-tenant service.
 | `action` / `action_log_snapshot` | Actor-attributed action timeline (trainer-only) |
 | `debrief_open` | Trainer opened the shared debrief |
 | `session_summary` | Vitals history + intervention events, broadcast at terminal, feeds remote debrief |
-| `error` | `ErrorCode` + optional message. Codes: `bad_json`, `unknown_message_type`, `invalid_payload`, `message_too_large`, `not_found`, `unauthorized`, `session_full`, `server_full`, `already_connected`, `internal_error` |
+| `error` | `ErrorCode` + optional message. Codes: `bad_json`, `unknown_message_type`, `invalid_payload`, `message_too_large`, `not_found`, `unauthorized`, `session_full`, `server_full`, `already_connected`, `internal_error`, `rate_limited` |
 
 `RemotePatientSnapshot` (in `shared/protocol.ts`) is the wire format for patient state — a curated
 subset of `PatientState` plus scenario/phase metadata. It is produced by `server/serializeState.ts`
