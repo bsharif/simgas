@@ -123,3 +123,29 @@ learner-facing actions are frozen.
 no phase guard); this matches every real call site (solo monitor and the server
 `update_machine_settings` handler only fire during a running case). Existing manual-breath tests
 were rewritten to advance the sim clock via ticks rather than `fake.setNow()`.
+
+## 2026-07-05 — Explicit clinical alarm severity bands (replacing the 15%-of-threshold rule)
+
+**Decision**: Alarm severity (cyan/yellow/red) is now an explicit per-numeric band lookup in
+`engine/alarms.ts` (`SEVERITY_BANDS`), replacing the old `gap > |threshold| * 0.15` heuristic.
+Chosen bands (low/high → severity), reviewed against Philips IntelliVue adult default alarm limits:
+
+- **HR** (bpm): cyan <50 or >120, yellow <45 or >130, red <30 or >150 (0 = asystole → red).
+- **SpO₂** (%): yellow <92, red <85 (no cyan band — hypoxia is not "advisory").
+- **ETCO₂** (kPa): yellow <4.0 or >6.5, red <2.0 or >8.0.
+- **RR** (/min): yellow <8 or >35, red <5 or >40.
+- **Temp** (°C): yellow <35.5 or >38.5, red <34 or >40 (MH teaching range 39–40 now yellow).
+- **ART MAP** (mmHg): yellow <65 or >180, red <50.
+- Un-banded numerics (CVP, BIS, …) fall back to the user-configurable alarmLo/alarmHi → yellow.
+
+**Reasoning**: The 15%-of-threshold rule was dimensionally meaningless on offset scales — SpO₂ 88
+and temp 39.5°C rated as advisory cyan, under-prioritising exactly the hypoxia/hyperthermia alarms
+the simulator exists to teach. Bands are hard-coded clinical constants (not tied to the editable
+alarmLo/alarmHi) because severity is a clinical property, not a user preference.
+
+**CLINICAL REVIEW REQUIRED**: These limits are clinical content and need sign-off per the
+CONTRIBUTING.md clinical checklist before they should be treated as authoritative teaching values.
+
+**Consequences**: Scenarios tuned to the old (broken) severities may now escalate alarm audio
+earlier/louder; the two-minute alarm mute remains as a fallback. `AlarmPriority` and `detectAlarms`
+signatures are unchanged, so the audio-escalation pipeline and CSS severity classes are unaffected.

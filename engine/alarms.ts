@@ -42,37 +42,66 @@ function rawValue(id: NumericId, state: PatientState): number | null {
 }
 
 /**
- * Promote a basic in-range/out-of-range check to a priority level. Red zones
- * are "critical" thresholds well past the alarm boundary; yellow is the
- * configured boundary itself; cyan is for thresholds that exist but aren't
- * specifically critical.
+ * Explicit clinical severity bands per numeric. Severity is a band lookup, not
+ * a percentage of the threshold value — the old `gap > threshold * 0.15` rule
+ * was dimensionally wrong on offset scales (it rated SpO₂ 88 and temp 39.5°C as
+ * advisory cyan). Bands are checked most-severe first: `red*` → red, `yellow*`
+ * → yellow, `cyan*` → cyan. Low/high fields bound the low/high side; omit a
+ * field where that side/severity doesn't apply.
+ *
+ * Values reviewed against Philips IntelliVue adult default alarm limits
+ * (see docs/decisions.md 2026-07-05). CLINICAL CONTENT — changes go through the
+ * CONTRIBUTING.md clinical checklist.
+ */
+interface SeverityBand {
+  cyanLo?: number; cyanHi?: number
+  yellowLo?: number; yellowHi?: number
+  redLo?: number; redHi?: number
+}
+
+const SEVERITY_BANDS: Partial<Record<NumericId, SeverityBand>> = {
+  // Mild tachy 100–120 is advisory (cyan); brady/tachy past the alarm bounds is
+  // yellow; extremes are red. HR 0 (asystole) is handled as a special case.
+  hr:    { cyanLo: 50, cyanHi: 120, yellowLo: 45, yellowHi: 130, redLo: 30, redHi: 150 },
+  // Hypoxia is urgent: below the 92 alarm bound is straight to yellow, <85 red.
+  spo2:  { yellowLo: 92, redLo: 85 },
+  etco2: { yellowLo: 4.0, yellowHi: 6.5, redLo: 2.0, redHi: 8.0 },
+  rr:    { yellowLo: 8, yellowHi: 35, redLo: 5, redHi: 40 },
+  // Hyperthermia (MH teaching range 39–40°C) must be yellow, ≥40°C red.
+  temp:  { yellowLo: 35.5, yellowHi: 38.5, redLo: 34, redHi: 40 },
+  // Arterial MAP: hypotension <65 yellow, <50 red; severe hypertension >180 yellow.
+  art:   { yellowLo: 65, yellowHi: 180, redLo: 50 },
+}
+
+function breachesLow(v: number, lo?: number): boolean {
+  return lo !== undefined && v < lo
+}
+function breachesHigh(v: number, hi?: number): boolean {
+  return hi !== undefined && v > hi
+}
+
+/**
+ * Classify a numeric value into an alarm priority using explicit clinical bands
+ * (SEVERITY_BANDS) where defined, else the numeric's user-configurable
+ * alarmLo/alarmHi boundary (→ yellow) for numerics without a clinical band.
  */
 function classify(id: NumericId, value: number, numeric: MonitorNumeric): AlarmPriority {
-  const { alarmLo, alarmHi } = numeric
-
-  // Critical red zones for life-threatening values.
+  // Asystole is always red regardless of configured bounds.
   if (id === 'hr' && value === 0) return 'red'
-  if (id === 'spo2' && value < 85) return 'red'
-  if (id === 'etco2' && value < 1) return 'red'
-  if (id === 'temp' && value >= 40) return 'red'
 
+  const band = SEVERITY_BANDS[id]
+  if (band) {
+    if (breachesLow(value, band.redLo) || breachesHigh(value, band.redHi)) return 'red'
+    if (breachesLow(value, band.yellowLo) || breachesHigh(value, band.yellowHi)) return 'yellow'
+    if (breachesLow(value, band.cyanLo) || breachesHigh(value, band.cyanHi)) return 'cyan'
+    return 'none'
+  }
+
+  // Un-banded numerics (cvp, bis, …): a configured-bound breach is yellow.
+  const { alarmLo, alarmHi } = numeric
   const tooLow = alarmLo !== null && value < alarmLo
   const tooHigh = alarmHi !== null && value > alarmHi
-
-  if (!tooLow && !tooHigh) return 'none'
-
-  // Wider deviation → yellow. Closer to threshold → cyan.
-  if (alarmLo !== null && tooLow) {
-    const gap = alarmLo - value
-    if (gap > Math.abs(alarmLo) * 0.15) return 'yellow'
-    return 'cyan'
-  }
-  if (alarmHi !== null && tooHigh) {
-    const gap = value - alarmHi
-    if (gap > Math.abs(alarmHi) * 0.15) return 'yellow'
-    return 'cyan'
-  }
-  return 'none'
+  return tooLow || tooHigh ? 'yellow' : 'none'
 }
 
 export function detectAlarms(state: PatientState, numerics: readonly MonitorNumeric[]): AlarmDetectionResult {
