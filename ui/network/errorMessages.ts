@@ -20,5 +20,9 @@ export function describeServerError(code: ErrorCode, message?: string): string {
       return 'The server rejected the request. Refresh the page and try again.'
     case 'internal_error':
       return 'The server hit an internal error. Try again in a moment.'
+    case 'server_full':
+      return 'The server is at capacity. Please try again in a few minutes.'
+    case 'already_connected':
+      return 'This connection is already in a session. Open a new tab to join or create another.'
   }
 }

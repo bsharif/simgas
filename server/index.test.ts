@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createApp, createHttpServer, createHeartbeatTracker } from './index'
 import { collectMessages, openWs, waitForMessage, waitForMessageCount } from './testUtils'
+import { SessionManager } from './SessionManager'
 
 describe('createApp', () => {
   it('returns ok from health endpoint', async () => {
@@ -131,5 +132,101 @@ describe('createApp', () => {
     now = 45_000
     heartbeat.check()
     expect(socket.terminate).toHaveBeenCalledTimes(1)
+  })
+
+  it('returns server_full when the session cap is reached', async () => {
+    const manager = new SessionManager({ maxSessions: 1 })
+    const server = createHttpServer(manager)
+    server.listen(0)
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('missing port')
+
+    const ws1 = await openWs(`ws://127.0.0.1:${address.port}/ws`)
+    ws1.send(JSON.stringify({ type: 'create_session', name: 'Trainer1', scenarioId: 'anaphylaxis' }))
+    const created = await waitForMessage(ws1)
+    expect(created).toMatchObject({ type: 'session_created' })
+
+    const ws2 = await openWs(`ws://127.0.0.1:${address.port}/ws`)
+    ws2.send(JSON.stringify({ type: 'create_session', name: 'Trainer2', scenarioId: 'anaphylaxis' }))
+    const errMsg = await waitForMessage(ws2)
+
+    ws2.close()
+    ws1.close()
+    server.close()
+
+    expect(errMsg).toEqual({ type: 'error', code: 'server_full' })
+  })
+
+  it('rejects a session-establishing message on an already-bound socket', async () => {
+    const server = createHttpServer()
+    server.listen(0)
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('missing port')
+
+    const ws = await openWs(`ws://127.0.0.1:${address.port}/ws`)
+    ws.send(JSON.stringify({ type: 'create_session', name: 'Trainer', scenarioId: 'anaphylaxis' }))
+    const created = await waitForMessage(ws)
+    expect(created).toMatchObject({ type: 'session_created' })
+
+    // Second create_session on the same socket
+    ws.send(JSON.stringify({ type: 'create_session', name: 'Trainer2', scenarioId: 'anaphylaxis' }))
+    const errMsg = await waitForMessage(ws)
+
+    ws.close()
+    server.close()
+
+    expect(errMsg).toEqual({ type: 'error', code: 'already_connected' })
+  })
+
+  it('reaps expired sessions via the cleanup interval', async () => {
+    vi.useFakeTimers()
+    try {
+      const manager = new SessionManager({ maxSessions: 5, ttlMs: 1000, now: () => Date.now() })
+      const server = createHttpServer(manager)
+      server.listen(0)
+      const address = server.address()
+      if (!address || typeof address === 'string') throw new Error('missing port')
+
+      const ws = await openWs(`ws://127.0.0.1:${address.port}/ws`)
+      ws.send(JSON.stringify({ type: 'create_session', name: 'Trainer', scenarioId: 'anaphylaxis' }))
+      const created = await waitForMessage(ws)
+      if (created.type !== 'session_created') throw new Error('expected session_created')
+      const code = created.sessionCode
+      ws.close()
+
+      // Mark the session as empty so lastEmptyAt is set, then advance
+      // past the cleanup interval to let the periodic reaper fire.
+      const session = manager.getSession(code)
+      if (!session) throw new Error('session not found')
+      session.markEmpty()
+
+      vi.advanceTimersByTime(31_000)
+
+      expect(manager.getSession(code)).toBeUndefined()
+      server.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('message handler catch sends internal_error on unexpected throw', async () => {
+    const manager = {
+      createSession: () => { throw new Error('unexpected boom') },
+      getSession: () => undefined,
+      cleanup: () => {},
+    } as unknown as SessionManager
+    const server = createHttpServer(manager)
+    server.listen(0)
+    const address = server.address()
+    if (!address || typeof address === 'string') throw new Error('missing port')
+
+    const ws = await openWs(`ws://127.0.0.1:${address.port}/ws`)
+    ws.send(JSON.stringify({ type: 'create_session', name: 'Trainer', scenarioId: 'anaphylaxis' }))
+    const errMsg = await waitForMessage(ws)
+
+    ws.close()
+    server.close()
+
+    expect(errMsg).toEqual({ type: 'error', code: 'internal_error' })
   })
 })

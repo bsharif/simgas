@@ -70,3 +70,31 @@ exam-mode scoring.
 **Consequences**: Every scenario PR now needs rubric fields populated and reviewed against the
 clinical checklist in `CONTRIBUTING.md`; `scripts/lint-scenarios.ts` validates rubric action id
 references.
+
+## 2026-07-05 — Session lifecycle hardening: cleanup interval, pause-on-empty, error guarding
+
+**Decision**: The server now schedules a periodic cleanup interval (every 30 s) that reaps expired
+sessions, calling `SimulationSession.teardown()` to stop engines and cancel tick timers. When the
+last client disconnects from a running room, the engine is paused (tick loop stays alive but
+returns immediately, costing near-zero CPU); on the first reconnect, the engine resumes. The
+WebSocket message handler is wrapped in try/catch, mapping the max-sessions throw to `server_full`
+and unexpected throws to `internal_error`. Sockets already bound to a session are rejected with
+`already_connected` if they attempt a second `create_session`/`join_session`/`reconnect`.
+
+**Reasoning**: The server had four related lifecycle defects: `SessionManager.cleanup()` was
+never invoked, abandoned rooms ticked forever, the 100-session cap threw uncaught, and a second
+`create_session` on one socket orphaned the first room. Without these fixes the server was
+guaranteed to degrade over uptime — sessions accumulated monotonically and engines consumed CPU
+indefinitely.
+
+**Alternatives considered**: Destroying the engine entirely on room-empty (stop + nullify
+reference) rather than pausing — rejected because reconnect must resume the in-progress case
+cleanly without re-creating the engine state from serialized snapshots. Increasing the session
+cap beyond 100 — deferred; the cap is intentionally conservative for a teaching tool but can be
+raised if needed.
+
+**Consequences**: `SessionManager.cleanup()` now calls `session.teardown()` before deleting;
+`teardown()` is the single path for engine stop + reference nullification, called from both
+cleanup and `end_session`. The pause-on-empty behavior is specific to fully-empty rooms (no
+connected clients); a room with even one client ticks normally. New error codes `server_full`,
+`already_connected`, and `internal_error` are part of the WebSocket protocol.

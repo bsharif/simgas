@@ -51,7 +51,7 @@ a local-network teaching tool, not a hosted multi-tenant service.
 | `action` / `action_log_snapshot` | Actor-attributed action timeline (trainer-only) |
 | `debrief_open` | Trainer opened the shared debrief |
 | `session_summary` | Vitals history + intervention events, broadcast at terminal, feeds remote debrief |
-| `error` | `ErrorCode` + optional message |
+| `error` | `ErrorCode` + optional message. Codes: `bad_json`, `unknown_message_type`, `invalid_payload`, `message_too_large`, `not_found`, `unauthorized`, `session_full`, `server_full`, `already_connected`, `internal_error` |
 
 `RemotePatientSnapshot` (in `shared/protocol.ts`) is the wire format for patient state — a curated
 subset of `PatientState` plus scenario/phase metadata. It is produced by `server/serializeState.ts`

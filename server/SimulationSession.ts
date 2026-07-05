@@ -129,9 +129,16 @@ export class SimulationSession {
     const client = clientId ? this.clients.get(clientId) : undefined
     if (!client) return { ok: false, code: 'unauthorized' }
 
+    const wasEmpty = ![...this.clients.values()].some(entry => entry.connected)
+
     client.send = send
     client.connected = true
     this.lastEmptyAt = null
+
+    if (wasEmpty && this.engine && this.engine.paused) {
+      this.engine.togglePause()
+    }
+
     this.sendCatchUp(client)
     send({ type: 'phase_change', phase: this.phase })
     if (client.role === 'trainer' && this.actionLog.length > 0) {
@@ -150,8 +157,10 @@ export class SimulationSession {
     client.connected = false
     if (![...this.clients.values()].some(entry => entry.connected)) {
       this.lastEmptyAt = this.now()
+      if (this.engine && this.engine.phase === 'running' && !this.engine.paused) {
+        this.engine.togglePause()
+      }
     }
-    // Keep every screen's roster truthful about who is actually connected.
     this.broadcastSessionInfo()
   }
 
@@ -321,13 +330,12 @@ export class SimulationSession {
     if (message.type === 'end_session') {
       if (this.engine && this.phase === 'running') {
         this.publishSummary('failed')
-        this.engine.stop()
         this.recordEvent('■ Session ended by trainer')
         this.markTerminal('failed')
       } else {
-        this.engine?.stop()
         this.markTerminal('failed')
       }
+      this.teardown()
       return
     }
 
@@ -344,6 +352,18 @@ export class SimulationSession {
     const now = this.now()
     return (this.lastEmptyAt !== null && now - this.lastEmptyAt >= ttlMs)
       || (this.terminalAt !== null && now - this.terminalAt >= ttlMs)
+  }
+
+  /**
+   * Stop the engine's tick loop and release it so an abandoned or ended room
+   * costs zero CPU. Deliberately keeps the cached broadcast state
+   * (lastSnapshot/lastSummary/lastDoseLedger) so a client reconnecting to an
+   * ended-but-not-yet-reaped room can still catch up to the debrief; the whole
+   * session object is dropped from SessionManager on reap, which frees it.
+   */
+  teardown(): void {
+    this.engine?.stop()
+    this.engine = null
   }
 
   private createRecord(role: SessionRole, name: string, send: (message: ServerMessage) => void): ClientRecord {

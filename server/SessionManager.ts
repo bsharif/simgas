@@ -51,6 +51,7 @@ export class SessionManager {
   cleanup(): void {
     for (const [code, session] of this.sessions.entries()) {
       if (session.isExpired(this.ttlMs)) {
+        session.teardown()
         this.sessions.delete(code)
       }
     }

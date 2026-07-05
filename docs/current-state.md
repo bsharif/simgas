@@ -1,6 +1,6 @@
 # Current state
 
-Snapshot as of 2026-07-04 (last commit: `36a99e0` — mobile viewport `dvh` fix). Update this file
+Snapshot as of 2026-07-05 (session lifecycle hardening). Update this file
 whenever behaviour changes; it should always reflect what actually works today, not what's
 planned.
 
@@ -18,6 +18,9 @@ planned.
   dose ledger, actor-attributed action log, shared trainer-controlled debrief reveal. Terminal
   state broadcasts bypass the routine 10 Hz throttle to avoid trainee/trainer desync (see
   `docs/architecture.md` and `docs/reviews/2026-06-11-simgas-deep-dive-review.md`).
+  Session lifecycle is hardened: a periodic cleanup interval reaps expired rooms, empty rooms
+  pause their engine to near-zero CPU, the 100-room cap returns a client-visible `server_full`
+  error, and the message handler is guarded against uncaught throws (see `docs/decisions.md`).
 - **Test coverage**: Vitest unit/integration tests for engine and server, Playwright E2E specs
   (`e2e/room.spec.ts`, `e2e/solo.spec.ts`) covering fast-forward and debrief flows, coverage
   reporting (`npm run coverage`), CI running lint/typecheck/test/build + a separate E2E job.

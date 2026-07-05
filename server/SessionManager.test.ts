@@ -40,6 +40,18 @@ describe('SessionManager', () => {
     expect(manager.getSession(terminal.code)).toBeUndefined()
   })
 
+  it('calls teardown on sessions reaped during cleanup', () => {
+    let now = 0
+    const manager = new SessionManager({ now: () => now })
+    const session = manager.createSession({ trainerName: 'Trainer', scenarioId: 'anaphylaxis' })
+    session.markEmpty()
+    now = 600_001
+    manager.cleanup()
+
+    expect(manager.getSession(session.code)).toBeUndefined()
+    expect(session.getLastSnapshot()).toBeNull()
+  })
+
   it('keeps a trainer-disconnected session during the grace period', () => {
     let now = 0
     const manager = new SessionManager({ now: () => now })

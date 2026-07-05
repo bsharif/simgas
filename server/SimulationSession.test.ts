@@ -393,4 +393,130 @@ describe('SimulationSession', () => {
       vi.useRealTimers()
     }
   })
+
+  it('teardown stops the engine ticking but keeps cached state for catch-up', () => {
+    vi.useFakeTimers()
+    try {
+      const session = new SimulationSession({ code: '7K3M9P', trainerName: 'Trainer', scenarioId: 'anaphylaxis' })
+      const trainer = collect()
+      const connection = session.connectTrainer(trainer.send)
+      session.handleClientMessage(connection.clientId, { type: 'start_scenario', scenarioId: 'anaphylaxis' })
+      vi.advanceTimersByTime(100)
+
+      const snapshotBefore = session.getLastSnapshot()
+      expect(snapshotBefore).not.toBeNull()
+      const stateCountBefore = trainer.messages.filter(m => m.type === 'state').length
+
+      session.teardown()
+
+      // No more ticks after teardown, even as fake time advances.
+      vi.advanceTimersByTime(2000)
+      const stateCountAfter = trainer.messages.filter(m => m.type === 'state').length
+      expect(stateCountAfter).toBe(stateCountBefore)
+      // Cached snapshot is retained so a reconnecting client can catch up.
+      expect(session.getLastSnapshot()).toBe(snapshotBefore)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('pauses the engine when all clients disconnect from a running session', () => {
+    vi.useFakeTimers()
+    try {
+      const session = new SimulationSession({ code: '7K3M9P', trainerName: 'Trainer', scenarioId: 'anaphylaxis' })
+      const trainer = collect()
+      const connection = session.connectTrainer(trainer.send)
+      const trainee = collect()
+      const joined = session.joinTrainee('John', trainee.send)
+      if (!joined.ok) throw new Error('join failed')
+
+      session.handleClientMessage(connection.clientId, { type: 'start_scenario', scenarioId: 'anaphylaxis' })
+      vi.advanceTimersByTime(100)
+
+      const elapsedBefore = session.getLastSnapshot()?.elapsedSeconds ?? -1
+
+      session.disconnect(connection.clientId)
+      session.disconnect(joined.clientId)
+
+      vi.advanceTimersByTime(5000)
+
+      const reconnect = collect()
+      session.reconnect(joined.token, reconnect.send)
+
+      vi.advanceTimersByTime(200)
+
+      const stateAfter = reconnect.messages.filter(m => m.type === 'state').at(-1)
+      if (!stateAfter || stateAfter.type !== 'state') throw new Error('missing state')
+
+      // elapsedSeconds should NOT have jumped 5s — the engine was paused
+      expect(stateAfter.snapshot.elapsedSeconds).toBeLessThan(elapsedBefore + 1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('resumes the engine when the first client reconnects to an empty paused room', () => {
+    vi.useFakeTimers()
+    try {
+      const session = new SimulationSession({ code: '7K3M9P', trainerName: 'Trainer', scenarioId: 'anaphylaxis' })
+      const trainer = collect()
+      const connection = session.connectTrainer(trainer.send)
+      const trainee = collect()
+      const joined = session.joinTrainee('John', trainee.send)
+      if (!joined.ok) throw new Error('join failed')
+
+      session.handleClientMessage(connection.clientId, { type: 'start_scenario', scenarioId: 'anaphylaxis' })
+      vi.advanceTimersByTime(100)
+
+      session.disconnect(connection.clientId)
+      session.disconnect(joined.clientId)
+
+      vi.advanceTimersByTime(5000)
+
+      const reconnect = collect()
+      session.reconnect(joined.token, reconnect.send)
+
+      // After resume, advancing time should produce new state with the engine
+      // running — elapsedSeconds advances, but only by the tick delta, not the
+      // full pause duration.
+      const elapsedAtReconnect = reconnect.messages.find(m => m.type === 'state')?.snapshot?.elapsedSeconds ?? 0
+
+      vi.advanceTimersByTime(300)
+
+      const stateAfter = reconnect.messages.filter(m => m.type === 'state').at(-1)
+      if (!stateAfter || stateAfter.type !== 'state') throw new Error('missing state')
+
+      expect(stateAfter.snapshot.elapsedSeconds).toBeGreaterThan(elapsedAtReconnect)
+      expect(stateAfter.snapshot.paused).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('end_session tears down the engine (no more ticks) but preserves the debrief summary', () => {
+    vi.useFakeTimers()
+    try {
+      const session = new SimulationSession({ code: '7K3M9P', trainerName: 'Trainer', scenarioId: 'anaphylaxis' })
+      const trainer = collect()
+      const connection = session.connectTrainer(trainer.send)
+      session.handleClientMessage(connection.clientId, { type: 'start_scenario', scenarioId: 'anaphylaxis' })
+      vi.advanceTimersByTime(100)
+
+      session.handleClientMessage(connection.clientId, { type: 'end_session' })
+      // end_session broadcasts a session_summary before terminal state.
+      expect(trainer.messages.some(m => m.type === 'session_summary')).toBe(true)
+      const stateCountAfterEnd = trainer.messages.filter(m => m.type === 'state').length
+
+      // Engine is torn down: advancing time produces no further state ticks.
+      vi.advanceTimersByTime(2000)
+      expect(trainer.messages.filter(m => m.type === 'state').length).toBe(stateCountAfterEnd)
+
+      // A late reconnect to the ended room still replays the summary for debrief.
+      const rejoin = collect()
+      session.reconnect(connection.token, rejoin.send)
+      expect(rejoin.messages.some(m => m.type === 'session_summary')).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

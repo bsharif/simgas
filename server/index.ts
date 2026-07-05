@@ -10,6 +10,7 @@ import type { ServerMessage } from '../shared/protocol'
 const DEFAULT_PORT = 4174
 const PING_EVERY_MS = 20_000
 const STALE_AFTER_MS = 45_000
+const CLEANUP_EVERY_MS = 30_000
 
 interface HeartbeatSocket {
   ping: () => void
@@ -77,17 +78,22 @@ export function createApp(): express.Express {
   return app
 }
 
-export function createHttpServer(): ReturnType<typeof createServer> {
+export function createHttpServer(sessions?: SessionManager): ReturnType<typeof createServer> {
   const app = createApp()
   const server = createServer(app)
   const wss = new WebSocketServer({ server, path: '/ws' })
-  const sessions = new SessionManager()
+  const sessionsManager = sessions ?? new SessionManager()
   const connections = new Map<object, { sessionCode: string; clientId: string }>()
   const heartbeat = createHeartbeatTracker()
   const heartbeatInterval = setInterval(() => heartbeat.check(), PING_EVERY_MS)
-  wss.on('close', () => clearInterval(heartbeatInterval))
+  const cleanupInterval = setInterval(() => sessionsManager.cleanup(), CLEANUP_EVERY_MS)
+  wss.on('close', () => {
+    clearInterval(heartbeatInterval)
+    clearInterval(cleanupInterval)
+  })
   server.on('close', () => {
     clearInterval(heartbeatInterval)
+    clearInterval(cleanupInterval)
     wss.close()
   })
 
@@ -96,57 +102,83 @@ export function createHttpServer(): ReturnType<typeof createServer> {
     ws.on('pong', () => heartbeat.markAlive(ws))
 
     ws.on('message', data => {
-      const parsed = parseClientMessage(data.toString())
-      if (!parsed.ok) {
-        sendJson(ws, { type: 'error', code: parsed.code })
-        return
-      }
-
-      const message = parsed.message
-      if (message.type === 'create_session') {
-        const session = sessions.createSession({ trainerName: message.name, scenarioId: message.scenarioId })
-        const connection = session.connectTrainer(serverMessage => sendJson(ws, serverMessage))
-        connections.set(ws, { sessionCode: session.code, clientId: connection.clientId })
-        return
-      }
-
-      if (message.type === 'join_session') {
-        const session = sessions.getSession(message.sessionCode)
-        if (!session) {
-          sendJson(ws, { type: 'error', code: 'not_found' })
+      try {
+        const parsed = parseClientMessage(data.toString())
+        if (!parsed.ok) {
+          sendJson(ws, { type: 'error', code: parsed.code })
           return
         }
-        const result = session.joinTrainee(message.name, serverMessage => sendJson(ws, serverMessage))
-        if (!result.ok) {
-          sendJson(ws, { type: 'error', code: result.code })
-          return
-        }
-        connections.set(ws, { sessionCode: session.code, clientId: result.clientId })
-        return
-      }
 
-      if (message.type === 'reconnect') {
-        const session = sessions.getSession(message.sessionCode)
-        if (!session) {
-          sendJson(ws, { type: 'error', code: 'not_found' })
-          return
-        }
-        const result = session.reconnect(message.token, serverMessage => sendJson(ws, serverMessage))
-        if (!result.ok) {
-          sendJson(ws, { type: 'error', code: result.code })
-          return
-        }
-        connections.set(ws, { sessionCode: session.code, clientId: result.clientId })
-        return
-      }
+        const message = parsed.message
 
-      const connection = connections.get(ws)
-      const session = connection ? sessions.getSession(connection.sessionCode) : undefined
-      if (!connection || !session) {
-        sendJson(ws, { type: 'error', code: 'unauthorized' })
-        return
+        if (message.type === 'create_session' || message.type === 'join_session' || message.type === 'reconnect') {
+          if (connections.has(ws)) {
+            sendJson(ws, { type: 'error', code: 'already_connected' })
+            return
+          }
+        }
+
+        if (message.type === 'create_session') {
+          let session
+          try {
+            session = sessionsManager.createSession({ trainerName: message.name, scenarioId: message.scenarioId })
+          } catch (err) {
+            if (err instanceof Error && err.message === 'max sessions reached') {
+              sendJson(ws, { type: 'error', code: 'server_full' })
+              return
+            }
+            throw err
+          }
+          const connection = session.connectTrainer(serverMessage => sendJson(ws, serverMessage))
+          connections.set(ws, { sessionCode: session.code, clientId: connection.clientId })
+          return
+        }
+
+        if (message.type === 'join_session') {
+          const session = sessionsManager.getSession(message.sessionCode)
+          if (!session) {
+            sendJson(ws, { type: 'error', code: 'not_found' })
+            return
+          }
+          const result = session.joinTrainee(message.name, serverMessage => sendJson(ws, serverMessage))
+          if (!result.ok) {
+            sendJson(ws, { type: 'error', code: result.code })
+            return
+          }
+          connections.set(ws, { sessionCode: session.code, clientId: result.clientId })
+          return
+        }
+
+        if (message.type === 'reconnect') {
+          const session = sessionsManager.getSession(message.sessionCode)
+          if (!session) {
+            sendJson(ws, { type: 'error', code: 'not_found' })
+            return
+          }
+          const result = session.reconnect(message.token, serverMessage => sendJson(ws, serverMessage))
+          if (!result.ok) {
+            sendJson(ws, { type: 'error', code: result.code })
+            return
+          }
+          connections.set(ws, { sessionCode: session.code, clientId: result.clientId })
+          return
+        }
+
+        const connection = connections.get(ws)
+        const session = connection ? sessionsManager.getSession(connection.sessionCode) : undefined
+        if (!connection || !session) {
+          sendJson(ws, { type: 'error', code: 'unauthorized' })
+          return
+        }
+        session.handleClientMessage(connection.clientId, message)
+      } catch (err) {
+        console.error('message handler error:', err)
+        try {
+          sendJson(ws, { type: 'error', code: 'internal_error' })
+        } catch {
+          // socket may already be closed
+        }
       }
-      session.handleClientMessage(connection.clientId, message)
     })
 
     ws.on('close', () => {
@@ -154,7 +186,7 @@ export function createHttpServer(): ReturnType<typeof createServer> {
       const connection = connections.get(ws)
       if (!connection) return
       connections.delete(ws)
-      sessions.getSession(connection.sessionCode)?.disconnect(connection.clientId)
+      sessionsManager.getSession(connection.sessionCode)?.disconnect(connection.clientId)
     })
   })
 

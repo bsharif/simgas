@@ -150,3 +150,5 @@ export type ErrorCode =
   | 'unauthorized'
   | 'session_full'
   | 'internal_error'
+  | 'server_full'
+  | 'already_connected'
