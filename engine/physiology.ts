@@ -170,6 +170,18 @@ export class SimulationEngine {
     return this._phase
   }
 
+  /**
+   * True only when learner-facing physiology actions should take effect: the
+   * case is running AND not paused. Gates dosing, machine settings, and manual
+   * breaths so a paused sim changes no state and logs no actions (keeping the
+   * debrief rubric timeline honest). Trainer `override` staging goes through a
+   * separate path (SimulationSession.trainerOverride) and is intentionally not
+   * gated here.
+   */
+  private get isInteractive(): boolean {
+    return this._phase === 'running' && !this._paused
+  }
+
   togglePause(): void {
     if (this._phase !== 'running') return
     this._paused = !this._paused
@@ -214,7 +226,7 @@ export class SimulationEngine {
   }
 
   applyIntervention(intervention: Intervention): void {
-    if (this._phase !== 'running') return
+    if (!this.isInteractive) return
 
     if (intervention.precondition && !intervention.precondition(this.state)) {
       if (intervention.preconditionFailureEvent) {
@@ -297,6 +309,7 @@ export class SimulationEngine {
   }
 
   updateMachineSettings(settings: Partial<Pick<PatientState, 'fio2' | 'vt' | 'peep' | 'gasFlow' | 'rr' | 'sevoflurane' | 'ventilationMode'>>): void {
+    if (!this.isInteractive) return
     if (settings.fio2 !== undefined) this.state.fio2 = settings.fio2
     if (settings.vt !== undefined) this.state.vt = settings.vt
     if (settings.peep !== undefined) this.state.peep = settings.peep
@@ -319,15 +332,18 @@ export class SimulationEngine {
    * via the Machine panel.
    */
   setManualVentilation(active: boolean): void {
+    if (!this.isInteractive) return
     if (active && this.state.ventilationMode !== 'manual') {
       this.state.ventilationMode = 'manual'
     }
     this.state.manualVentilationActive = active
 
     if (active) {
-      const now = this.runtime.now()
-      if (now - this.lastManualBreathMs >= SimulationEngine.MANUAL_BREATH_DEBOUNCE_MS) {
-        this.lastManualBreathMs = now
+      // Debounce on the SIM clock (elapsedMs), not wall time, so the window is
+      // invariant under timeScale and across pauses.
+      const nowSim = this.elapsedMs
+      if (nowSim - this.lastManualBreathMs >= SimulationEngine.MANUAL_BREATH_DEBOUNCE_MS) {
+        this.lastManualBreathMs = nowSim
         this.applyManualBreath()
       }
     }

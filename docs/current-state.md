@@ -9,7 +9,9 @@ planned.
 - **Solo play**: full physiology engine, 15 built-in scenarios across teaching packs, guided/exam/
   free-play modes, configurable monitor layout, Web Audio alarms with priority escalation. Timed
   drug effects now wear off when their `durationMs` expires (a bolus no longer props vitals up
-  forever); the additive delta is reversed at expiry on top of the drift trajectory.
+  forever); the additive delta is reversed at expiry on top of the drift trajectory. Pausing
+  fully gates learner actions — no dosing, machine-setting changes, or manual-breath physiology
+  while paused — and the manual-breath debounce runs on the sim clock.
 - **Scenario DSL**: markdown scenarios with YAML frontmatter, predicate mini-language
   (`enter_when`/`resolve_when`/`fail_when`), `npm run lint:scenarios` validation (schema,
   references, reachability).

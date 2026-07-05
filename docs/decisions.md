@@ -98,3 +98,28 @@ raised if needed.
 cleanup and `end_session`. The pause-on-empty behavior is specific to fully-empty rooms (no
 connected clients); a room with even one client ticks normally. New error codes `server_full`,
 `already_connected`, and `internal_error` are part of the WebSocket protocol.
+
+## 2026-07-05 — Pause fully gates learner-facing actions; manual-breath debounce on sim clock
+
+**Decision**: A single engine guard `isInteractive` (`_phase === 'running' && !_paused`) now
+gates the three learner-facing physiology entry points — `applyIntervention`,
+`updateMachineSettings`, and `setManualVentilation`. While paused (or not running) these are
+silent no-ops: no dose recorded, no dose-ledger change, no vitals mutation from bagging. The
+manual-breath debounce now compares against `elapsedMs` (sim clock) instead of `runtime.now()`
+(wall clock).
+
+**Reasoning**: Pause is an explicit teaching control in trainer-trainee mode. Previously a paused
+sim still accepted dosing and manual breaths, corrupting the debrief rubric timeline
+(time-to-critical-action) and breaking trainer trust. The wall-clock debounce also meant a "600 ms"
+window was only 60 ms of sim time under `timeScale: 10` (demos, fast-forward E2E), letting breaths
+stack unrealistically.
+
+**Trainer override is intentionally NOT gated**: trainer `override` (stage/target vitals) flows
+through `SimulationSession.trainerOverride` + the engine `modifierHook`, a separate path from the
+gated learner entry points. Trainers keep the ability to stage state while paused; only
+learner-facing actions are frozen.
+
+**Consequences**: `updateMachineSettings` now requires a running, unpaused engine (it previously had
+no phase guard); this matches every real call site (solo monitor and the server
+`update_machine_settings` handler only fire during a running case). Existing manual-breath tests
+were rewritten to advance the sim clock via ticks rather than `fake.setNow()`.

@@ -45,6 +45,19 @@ function createRuntime() {
   }
 }
 
+/** Advance the sim clock by ~`ms` in <=100ms tick steps (advances elapsedMs). */
+function advanceSimMs(fake: ReturnType<typeof createRuntime>, ms: number): void {
+  let remaining = ms
+  while (remaining > 0) {
+    const step = Math.min(100, remaining)
+    const [handle] = fake.scheduledHandles()
+    if (handle === undefined) break
+    fake.setNow(fake.runtime.now() + step)
+    fake.runFrame(handle, fake.runtime.now())
+    remaining -= step
+  }
+}
+
 describe('SimulationEngine runtime injection', () => {
   it('start schedules a frame with the injected runtime', () => {
     const fake = createRuntime()
@@ -167,12 +180,12 @@ describe('SimulationEngine intervention history and manual ventilation', () => {
 
     engine.setManualVentilation(true)
     engine.setManualVentilation(false)
-    // Within the debounce window — no second breath recorded.
-    fake.setNow(100)
+    // Within the debounce window (sim time) — no second breath recorded.
+    advanceSimMs(fake, 100)
     engine.setManualVentilation(true)
     engine.setManualVentilation(false)
-    // Past the debounce window — second breath recorded.
-    fake.setNow(1000)
+    // Past the debounce window (sim time) — second breath recorded.
+    advanceSimMs(fake, 600)
     engine.setManualVentilation(true)
 
     expect(engine.interventionList.filter(id => id === 'manual-vent')).toHaveLength(2)
@@ -258,9 +271,84 @@ describe('SimulationEngine obstructed airway', () => {
     // Once the obstruction clears (e.g. cricothyroidotomy), breaths work again.
     engine.setManualVentilation(false)
     engine.state.airwayObstructed = false
-    fake.setNow(1000)
+    advanceSimMs(fake, 700) // past the sim-clock debounce window
+    engine.state.spo2 = 80 // reset after drift so the assertion isolates the breath
     engine.setManualVentilation(true)
     expect(engine.state.spo2).toBeGreaterThan(80)
+  })
+})
+
+describe('pause gates learner actions', () => {
+  const drug = {
+    id: 'test-pressor',
+    label: 'Test Pressor',
+    category: 'drug' as const,
+    description: '',
+    effect: { hrDelta: 20 },
+    durationMs: 0,
+    onsetMs: 0,
+  }
+
+  it('records no intervention and changes no state while paused; resuming restores it', () => {
+    const fake = createRuntime()
+    const engine = new SimulationEngine({ runtime: fake.runtime })
+    engine.start(createScenario())
+    const baselineHr = engine.state.hr
+
+    engine.togglePause()
+    engine.applyIntervention(drug)
+    expect(engine.getInterventionEvents()).toHaveLength(0)
+    expect(engine.state.hr).toBe(baselineHr)
+
+    engine.togglePause()
+    engine.applyIntervention(drug)
+    expect(engine.getInterventionEvents()).toHaveLength(1)
+    expect(engine.state.hr).toBe(baselineHr + 20)
+  })
+
+  it('manual breaths while paused move no gas and log nothing', () => {
+    const fake = createRuntime()
+    const engine = new SimulationEngine({ runtime: fake.runtime })
+    engine.start(createScenario())
+    engine.state.spo2 = 80
+    engine.state.fio2 = 1.0
+
+    engine.togglePause()
+    engine.setManualVentilation(true)
+
+    expect(engine.state.spo2).toBe(80)
+    expect(engine.interventionList).not.toContain('manual-vent')
+  })
+
+  it('machine settings changes are ignored while paused', () => {
+    const fake = createRuntime()
+    const engine = new SimulationEngine({ runtime: fake.runtime })
+    engine.start(createScenario())
+    const fio2Before = engine.state.fio2
+
+    engine.togglePause()
+    engine.updateMachineSettings({ fio2: 0.6 })
+    expect(engine.state.fio2).toBe(fio2Before)
+  })
+
+  it('debounce window is invariant in sim-time under timeScale', () => {
+    const fake = createRuntime()
+    const engine = new SimulationEngine({ runtime: fake.runtime, timeScale: 10 })
+    engine.start(createScenario())
+
+    engine.setManualVentilation(true) // breath 1 (sim clock 0)
+    engine.setManualVentilation(false)
+    // advanceSimMs advances WALL time; at 10x that is 10x sim time.
+    advanceSimMs(fake, 30) // 30ms wall = 300ms sim — within the 600ms sim window
+    engine.setManualVentilation(true)
+    engine.setManualVentilation(false)
+    expect(engine.interventionList.filter(id => id === 'manual-vent')).toHaveLength(1)
+
+    advanceSimMs(fake, 40) // +40ms wall = +400ms sim → 700ms sim total (> 600)
+    engine.setManualVentilation(true)
+    // The old wall-clock debounce (70ms wall < 600ms) would have blocked this;
+    // the sim-clock debounce correctly lets it through at 700ms sim.
+    expect(engine.interventionList.filter(id => id === 'manual-vent')).toHaveLength(2)
   })
 })
 
