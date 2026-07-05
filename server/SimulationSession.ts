@@ -20,6 +20,13 @@ export interface SessionClient {
   role: SessionRole
   name: string
   send: (message: ServerMessage) => void
+  /**
+   * Optional pre-serialized transport. When present, `broadcast` serializes a
+   * message once and sends the same string to every client instead of calling
+   * JSON.stringify per recipient. Production wires this to `ws.send`; tests that
+   * only supply `send` still work (broadcast falls back to per-client `send`).
+   */
+  sendRaw?: (data: string) => void
 }
 
 interface ClientRecord extends SessionClient {
@@ -101,10 +108,14 @@ export class SimulationSession {
     trainer.connected = false
   }
 
-  connectTrainer(send: (message: ServerMessage) => void): { clientId: string; token: string } {
+  connectTrainer(
+    send: (message: ServerMessage) => void,
+    sendRaw?: (data: string) => void,
+  ): { clientId: string; token: string } {
     const trainer = [...this.clients.values()].find(client => client.role === 'trainer')
     if (!trainer) throw new Error('missing trainer')
     trainer.send = send
+    trainer.sendRaw = sendRaw
     trainer.connected = true
     this.lastEmptyAt = null
     send({ type: 'session_created', sessionCode: this.code, role: 'trainer', token: trainer.token })
@@ -114,12 +125,16 @@ export class SimulationSession {
     return { clientId: trainer.id, token: trainer.token }
   }
 
-  joinTrainee(name: string, send: (message: ServerMessage) => void): JoinResult {
+  joinTrainee(
+    name: string,
+    send: (message: ServerMessage) => void,
+    sendRaw?: (data: string) => void,
+  ): JoinResult {
     if ([...this.clients.values()].filter(client => client.role === 'trainee').length >= 30) {
       return { ok: false, code: 'session_full' }
     }
 
-    const trainee = this.createRecord('trainee', name, send)
+    const trainee = this.createRecord('trainee', name, send, sendRaw)
     send({ type: 'session_joined', sessionCode: this.code, role: 'trainee', token: trainee.token })
     this.sendSessionInfo(trainee)
     this.sendCatchUp(trainee)
@@ -127,7 +142,11 @@ export class SimulationSession {
     return { ok: true, clientId: trainee.id, token: trainee.token }
   }
 
-  reconnect(token: string, send: (message: ServerMessage) => void): JoinResult {
+  reconnect(
+    token: string,
+    send: (message: ServerMessage) => void,
+    sendRaw?: (data: string) => void,
+  ): JoinResult {
     const clientId = this.tokenToClientId.get(token)
     const client = clientId ? this.clients.get(clientId) : undefined
     if (!client) return { ok: false, code: 'unauthorized' }
@@ -135,6 +154,7 @@ export class SimulationSession {
     const wasEmpty = ![...this.clients.values()].some(entry => entry.connected)
 
     client.send = send
+    client.sendRaw = sendRaw
     client.connected = true
     this.lastEmptyAt = null
 
@@ -375,10 +395,15 @@ export class SimulationSession {
     this.engine = null
   }
 
-  private createRecord(role: SessionRole, name: string, send: (message: ServerMessage) => void): ClientRecord {
+  private createRecord(
+    role: SessionRole,
+    name: string,
+    send: (message: ServerMessage) => void,
+    sendRaw?: (data: string) => void,
+  ): ClientRecord {
     const id = `${role}-${this.nextClientId++}`
     const token = `tok_${randomBytes(16).toString('hex')}`
-    const record: ClientRecord = { id, role, name, send, token, connected: true }
+    const record: ClientRecord = { id, role, name, send, sendRaw, token, connected: true }
     this.clients.set(id, record)
     this.tokenToClientId.set(token, id)
     return record
@@ -427,6 +452,10 @@ export class SimulationSession {
     const engine = new SimulationEngine({
       runtime: this.runtime,
       modifierHook: () => this.trainerOverride,
+      // The server never transmits waveform buffers (serializeState omits them)
+      // and remote clients regenerate waveforms locally — so skip the expensive
+      // per-tick sample generation entirely. Scalar physiology is unchanged.
+      generateWaveforms: false,
     })
     this.engine = engine
     this.lastStateBroadcastAt = null
@@ -468,8 +497,19 @@ export class SimulationSession {
   }
 
   private broadcast(message: ServerMessage): void {
+    // Serialize at most once per fan-out, not once per recipient. At 30
+    // trainees × 10 Hz that's one JSON.stringify instead of 300/s. Clients
+    // wired with a raw transport (production) share the string; any client
+    // with only a typed `send` (tests) falls back to per-client serialization.
+    let serialized: string | null = null
     for (const client of this.clients.values()) {
-      if (client.connected) client.send(message)
+      if (!client.connected) continue
+      if (client.sendRaw) {
+        serialized ??= JSON.stringify(message)
+        client.sendRaw(serialized)
+      } else {
+        client.send(message)
+      }
     }
   }
 

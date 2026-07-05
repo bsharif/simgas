@@ -262,3 +262,91 @@ describe('SimulationEngine obstructed airway', () => {
     expect(engine.state.spo2).toBeGreaterThan(80)
   })
 })
+
+describe('generateWaveforms option (server mode)', () => {
+  // Scenario that moves scalars over time and emits an event + resolves, so the
+  // comparison exercises drift, 1 Hz history sampling, events, and a terminal.
+  function dynamicScenario(): Scenario {
+    return {
+      id: 'wave-flag',
+      label: 'Waveform Flag',
+      description: 'scalar dynamics for the waveform-flag equality test',
+      difficulty: 'easy',
+      hints: [],
+      initialModifiers: { hr: 80, spo2: 98, etco2: 5, rr: 12 },
+      check: (elapsed: number) => ({
+        // Drift HR upward so scalar physiology genuinely moves each tick.
+        modifiers: { baseline: { hr: 140 } },
+        events: elapsed >= 1 && elapsed < 1.05 ? ['HR climbing'] : [],
+        resolved: false,
+        failed: elapsed >= 3,
+      }),
+    }
+  }
+
+  function runToEnd(generateWaveforms: boolean) {
+    const fake = createRuntime()
+    const engine = new SimulationEngine({ runtime: fake.runtime, generateWaveforms })
+    const events: string[] = []
+    engine.onEvent(event => events.push(event))
+    engine.start(dynamicScenario())
+
+    const scalars: Array<Record<string, number>> = []
+    let now = 0
+    // ~4 s at 16 ms ticks — crosses the 3 s fail threshold and many 1 Hz samples.
+    for (let i = 0; i < 250; i++) {
+      const [handle] = fake.scheduledHandles()
+      if (handle === undefined) break // engine froze at terminal
+      now += 16
+      fake.setNow(now)
+      fake.runFrame(handle, now)
+      scalars.push({
+        hr: engine.state.hr,
+        spo2: engine.state.spo2,
+        etco2: engine.state.etco2,
+        rr: engine.state.rr,
+        nibpSys: engine.state.nibp.sys,
+        nibpDia: engine.state.nibp.dia,
+      })
+    }
+
+    return {
+      scalars,
+      events,
+      phase: engine.phase,
+      elapsedSeconds: engine.elapsedSeconds,
+      history: engine.getVitalsHistory().map(sample => ({ ...sample })),
+    }
+  }
+
+  it('produces identical scalar physiology, history, events, and phase with waveforms on vs off', () => {
+    const withWaveforms = runToEnd(true)
+    const withoutWaveforms = runToEnd(false)
+
+    expect(withoutWaveforms.scalars).toEqual(withWaveforms.scalars)
+    expect(withoutWaveforms.history).toEqual(withWaveforms.history)
+    expect(withoutWaveforms.events).toEqual(withWaveforms.events)
+    expect(withoutWaveforms.phase).toBe(withWaveforms.phase)
+    expect(withoutWaveforms.elapsedSeconds).toBeCloseTo(withWaveforms.elapsedSeconds, 6)
+    // Sanity: the scenario actually exercised dynamics and reached its terminal.
+    expect(withWaveforms.phase).toBe('failed')
+    expect(withWaveforms.history.length).toBeGreaterThan(0)
+    expect(withWaveforms.events).toContain('HR climbing')
+  })
+
+  it('leaves the waveform buffers untouched when generateWaveforms is false', () => {
+    const fake = createRuntime()
+    const engine = new SimulationEngine({ runtime: fake.runtime, generateWaveforms: false })
+    engine.start(dynamicScenario())
+    for (let i = 0, now = 0; i < 20; i++) {
+      const [handle] = fake.scheduledHandles()
+      if (handle === undefined) break
+      now += 16
+      fake.setNow(now)
+      fake.runFrame(handle, now)
+    }
+    // No samples were written, so the ring-buffer write cursor never advanced.
+    expect(engine.state.bufferWritePos).toBe(0)
+    expect(engine.state.ecgBuffer.every(value => value === 0)).toBe(true)
+  })
+})

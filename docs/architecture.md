@@ -115,6 +115,14 @@ would clobber every drug delta on the next tick.
 - `SessionManager.ts` owns the room registry (join codes, roster); `protocolValidation.ts` is the
   Zod-backed gate on every inbound client message; `serializeState.ts` converts engine state to
   the wire format in `shared/protocol.ts`. See `docs/api.md` for the message catalogue.
+- **Server-mode engine config**: rooms construct the engine with `generateWaveforms: false`.
+  The server never transmits the ECG/SpO₂/ETCO₂/resp/art ring buffers (`serializeState` omits
+  them) and remote clients regenerate waveforms locally, so the per-tick sample generation —
+  the most expensive part of a tick — is skipped server-side. Scalar physiology, vitals history,
+  events, and phase transitions are byte-for-byte identical to a waveforms-on run (pinned by an
+  engine test). `SimulationSession.broadcast` also serializes each message **once** and sends the
+  same string to every client via a raw transport (`sendRaw`) rather than `JSON.stringify`-ing per
+  recipient (30 trainees × 10 Hz was 300 stringifies/s per room; now one).
 - **Scenario loading** (`loadScenarios.ts`): scenario `.md` files are read + parsed **once** into a
   spec cache at boot (`initScenarioCache`, called from `index.ts` — fails fast, naming the file, on
   a malformed scenario). `start_scenario` then calls `buildScenario(id)`, an in-memory lookup that

@@ -74,6 +74,11 @@ function sendJson(ws: { send: (data: string) => void }, message: ServerMessage):
   ws.send(JSON.stringify(message))
 }
 
+/** Send an already-serialized message. Used by broadcast to serialize once. */
+function sendRaw(ws: { send: (data: string) => void }, data: string): void {
+  ws.send(data)
+}
+
 export function checkOrigin(
   origin: string | undefined,
   host: string | undefined,
@@ -239,7 +244,10 @@ export function createHttpServer(
             }
             throw err
           }
-          const connection = session.connectTrainer(serverMessage => sendJson(ws, serverMessage))
+          const connection = session.connectTrainer(
+            serverMessage => sendJson(ws, serverMessage),
+            data => sendRaw(ws, data),
+          )
           connections.set(ws, { sessionCode: session.code, clientId: connection.clientId })
           return
         }
@@ -250,7 +258,11 @@ export function createHttpServer(
             sendJson(ws, { type: 'error', code: 'not_found' })
             return
           }
-          const result = session.joinTrainee(message.name, serverMessage => sendJson(ws, serverMessage))
+          const result = session.joinTrainee(
+            message.name,
+            serverMessage => sendJson(ws, serverMessage),
+            data => sendRaw(ws, data),
+          )
           if (!result.ok) {
             sendJson(ws, { type: 'error', code: result.code })
             return
@@ -265,7 +277,11 @@ export function createHttpServer(
             sendJson(ws, { type: 'error', code: 'not_found' })
             return
           }
-          const result = session.reconnect(message.token, serverMessage => sendJson(ws, serverMessage))
+          const result = session.reconnect(
+            message.token,
+            serverMessage => sendJson(ws, serverMessage),
+            data => sendRaw(ws, data),
+          )
           if (!result.ok) {
             sendJson(ws, { type: 'error', code: result.code })
             return

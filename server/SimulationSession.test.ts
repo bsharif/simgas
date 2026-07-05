@@ -585,4 +585,45 @@ describe('SimulationSession', () => {
       vi.useRealTimers()
     }
   })
+
+  describe('broadcast serializes once per fan-out', () => {
+    // Client wired with a raw transport (like production), which lets broadcast
+    // serialize once and share the string instead of stringifying per recipient.
+    function rawClient() {
+      const received: string[] = []
+      return {
+        received,
+        send: () => undefined,
+        sendRaw: (data: string) => received.push(data),
+      }
+    }
+
+    for (const clientCount of [1, 10, 30]) {
+      it(`calls JSON.stringify once for a broadcast to ${clientCount} clients`, () => {
+        const session = new SimulationSession({ code: '7K3M9P', trainerName: 'Trainer', scenarioId: 'anaphylaxis' })
+        const trainer = rawClient()
+        session.connectTrainer(trainer.send, trainer.sendRaw)
+        const trainees = Array.from({ length: clientCount - 1 }, (_, i) => {
+          const c = rawClient()
+          const joined = session.joinTrainee(`T${i}`, c.send, c.sendRaw)
+          if (!joined.ok) throw new Error('join failed')
+          return c
+        })
+
+        // Count only the stringify calls attributable to the broadcast itself.
+        const spy = vi.spyOn(JSON, 'stringify')
+        spy.mockClear()
+        session.recordEvent('crisis')
+        const broadcastStringifies = spy.mock.calls.length
+        spy.mockRestore()
+
+        expect(broadcastStringifies).toBe(1)
+        // Every connected client received the (identical) serialized event.
+        const everyone = [trainer, ...trainees]
+        for (const client of everyone) {
+          expect(client.received.at(-1)).toBe(JSON.stringify({ type: 'event', text: 'crisis' }))
+        }
+      })
+    }
+  })
 })

@@ -55,6 +55,15 @@ interface SimulationEngineOptions {
    * reach a terminal/debrief state without waiting ~90s of wall-clock).
    */
   timeScale?: number
+  /**
+   * Generate per-tick waveform samples (ECG/SpO₂/ETCO₂/resp/art ring buffers).
+   * Defaults to true. The trainer–trainee server sets this to false: it never
+   * transmits the buffers (`serializeState` omits them) and remote clients
+   * regenerate waveforms locally, so filling them server-side is pure waste.
+   * Scalar physiology, vitals history, dose ledger, events, and phase
+   * transitions are identical either way.
+   */
+  generateWaveforms?: boolean
 }
 
 type ModifierHook = (state: PatientState, elapsedSec: number) => PatientModifier | null
@@ -91,12 +100,14 @@ export class SimulationEngine {
   private runtime: EngineRuntime
   private modifierHook: ModifierHook | null
   private timeScale: number
+  private generateWaveforms: boolean
   private static readonly MANUAL_BREATH_DEBOUNCE_MS = 600
 
   constructor(options: SimulationEngineOptions = {}) {
     this.runtime = options.runtime ?? browserRuntime
     this.modifierHook = options.modifierHook ?? null
     this.timeScale = options.timeScale && options.timeScale > 0 ? options.timeScale : 1
+    this.generateWaveforms = options.generateWaveforms ?? true
     this.state = createBaselineState()
   }
 
@@ -119,7 +130,7 @@ export class SimulationEngine {
     // The tick loop checks appliedScenarioModifiers and will skip re-applying them.
     applyModifier(this.state, scenario.initialModifiers)
     this.appliedScenarioModifiers = true
-    this.prefillBuffers()
+    if (this.generateWaveforms) this.prefillBuffers()
     this.setPhase('running')
     this.broadcastDoseLedger()
 
@@ -433,22 +444,28 @@ export class SimulationEngine {
       })
     }
 
-    for (let i = 0; i < SAMPLES_PER_TICK; i++) {
-      const t = elapsedSec + (i / SAMPLES_PER_TICK) * (deltaMs / 1000)
-      const ecgVal = generateECGSample(t, this.state.hr, this.state.ecgRhythm)
-      const spo2Val = generateSpO2Sample(t, this.state.hr, this.state.spo2)
-      const etco2Val = generateETCO2Sample(t, this.state.rr, this.state.etco2, this.state.capnographyShape)
-      const respVal = generateRespSample(t, this.state.rr, this.state.manualVentilationActive)
-      const artVal = this.state.art
-        ? generateArterialSample(t, this.state.hr, this.state.art.sys, this.state.art.dia)
-        : 0
+    // Waveform sample generation is the most expensive part of the tick and is
+    // skipped entirely in server mode (generateWaveforms: false) — the buffers
+    // are never transmitted and clients regenerate waveforms locally. Scalar
+    // physiology above is unaffected.
+    if (this.generateWaveforms) {
+      for (let i = 0; i < SAMPLES_PER_TICK; i++) {
+        const t = elapsedSec + (i / SAMPLES_PER_TICK) * (deltaMs / 1000)
+        const ecgVal = generateECGSample(t, this.state.hr, this.state.ecgRhythm)
+        const spo2Val = generateSpO2Sample(t, this.state.hr, this.state.spo2)
+        const etco2Val = generateETCO2Sample(t, this.state.rr, this.state.etco2, this.state.capnographyShape)
+        const respVal = generateRespSample(t, this.state.rr, this.state.manualVentilationActive)
+        const artVal = this.state.art
+          ? generateArterialSample(t, this.state.hr, this.state.art.sys, this.state.art.dia)
+          : 0
 
-      this.state.ecgBuffer[this.state.bufferWritePos] = ecgVal
-      this.state.spo2Buffer[this.state.bufferWritePos] = spo2Val
-      this.state.etco2Buffer[this.state.bufferWritePos] = etco2Val
-      this.state.respBuffer[this.state.bufferWritePos] = respVal
-      this.state.artBuffer[this.state.bufferWritePos] = artVal
-      this.state.bufferWritePos = (this.state.bufferWritePos + 1) % BUFFER_SIZE
+        this.state.ecgBuffer[this.state.bufferWritePos] = ecgVal
+        this.state.spo2Buffer[this.state.bufferWritePos] = spo2Val
+        this.state.etco2Buffer[this.state.bufferWritePos] = etco2Val
+        this.state.respBuffer[this.state.bufferWritePos] = respVal
+        this.state.artBuffer[this.state.bufferWritePos] = artVal
+        this.state.bufferWritePos = (this.state.bufferWritePos + 1) % BUFFER_SIZE
+      }
     }
 
     this.broadcastState()
