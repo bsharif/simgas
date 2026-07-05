@@ -86,6 +86,13 @@ portable to a future Swift/iOS implementation.
 - `engine.setMode('guided' | 'exam' | 'free')` is a first-class setting: exam suppresses scenario
   hints (via `ctx.suppressHints` in `Scenario.check`), free play skips scripted resolve/fail (via
   `ctx.freePlay` — the interpreter skips terminal checks, the engine ignores terminal flags).
+- **Timed drug effects are reversible.** An intervention with `durationMs > 0` queues an
+  `ActiveEffect`; `advanceEffects()` applies its `effect` delta once at onset and, at expiry,
+  applies `invertModifierDeltas()` — negating only the additive `*Delta` fields (absolute fields
+  like a converted rhythm stay converted). So a vasopressor bolus wears off instead of raising BP
+  forever. Reversal writes to `state` (on top of the drift trajectory), never to `driftBaseline`.
+  The concurrent-effect count is capped at `MAX_ACTIVE_EFFECTS` at queue time (oldest dropped),
+  so the tick loop always iterates the full array — never a silent iteration cap.
 
 ### Drift baselines (Phase 1.4)
 

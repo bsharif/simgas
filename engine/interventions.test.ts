@@ -1,6 +1,44 @@
 import { describe, it, expect } from 'vitest'
 import { createBaselineState } from './patient'
-import { applyDrift, applyModifier } from './interventions'
+import { applyDrift, applyModifier, invertModifierDeltas } from './interventions'
+
+describe('invertModifierDeltas', () => {
+  it('negates every *Delta field and drops absolute/baseline fields', () => {
+    const inverted = invertModifierDeltas({
+      hrDelta: 15,
+      spo2Delta: 3,
+      etco2Delta: -0.3,
+      rrDelta: 4,
+      tempDelta: -0.5,
+      nibpDelta: { sys: 25, dia: 10, map: 15 },
+      // Absolute / baseline fields must NOT be reversed.
+      hr: 120,
+      ecgRhythm: 'sinus',
+      consciousness: 'unconscious',
+      baseline: { hr: 140 },
+    })
+    expect(inverted).toEqual({
+      hrDelta: -15,
+      spo2Delta: -3,
+      etco2Delta: 0.3,
+      rrDelta: -4,
+      tempDelta: 0.5,
+      nibpDelta: { sys: -25, dia: -10, map: -15 },
+    })
+  })
+
+  it('applying a delta then its inverse returns state to the start', () => {
+    const state = createBaselineState()
+    const startHr = state.hr
+    const startSys = state.nibp.sys
+    const effect = { hrDelta: 20, nibpDelta: { sys: 25, map: 15 } }
+    applyModifier(state, effect)
+    expect(state.hr).toBe(startHr + 20)
+    applyModifier(state, invertModifierDeltas(effect))
+    expect(state.hr).toBe(startHr)
+    expect(state.nibp.sys).toBe(startSys)
+  })
+})
 
 describe('applyModifier baseline', () => {
   it('writes baseline fields into state.scenarioBaseline', () => {

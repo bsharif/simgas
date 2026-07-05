@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { SimulationEngine } from './physiology'
 import type { Scenario } from './scenario'
+import type { Intervention } from './interventions'
 
 function createScenario(): Scenario {
   return {
@@ -260,6 +261,89 @@ describe('SimulationEngine obstructed airway', () => {
     fake.setNow(1000)
     engine.setManualVentilation(true)
     expect(engine.state.spo2).toBeGreaterThan(80)
+  })
+})
+
+describe('timed effect expiry', () => {
+  function timedIntervention(id: string, hrDelta: number, onsetMs: number, durationMs: number): Intervention {
+    return {
+      id,
+      label: id,
+      category: 'drug',
+      description: id,
+      effect: { hrDelta },
+      onsetMs,
+      durationMs,
+    }
+  }
+
+  function drive(fake: ReturnType<typeof createRuntime>, totalMs: number, stepMs = 16): void {
+    let now = 0
+    const target = now + totalMs
+    while (now < target) {
+      const [handle] = fake.scheduledHandles()
+      if (handle === undefined) break
+      now += stepMs
+      fake.setNow(now)
+      fake.runFrame(handle, now)
+    }
+  }
+
+  it('raises HR at onset and returns to the drift trajectory after expiry', () => {
+    const fake = createRuntime()
+    const engine = new SimulationEngine({ runtime: fake.runtime })
+    engine.start(createScenario())
+    const baselineHr = engine.state.hr
+
+    engine.applyIntervention(timedIntervention('pressor', 20, 100, 1000))
+
+    // Past onset: the delta is applied on top of the (flat) drift baseline.
+    drive(fake, 300)
+    expect(engine.state.hr).toBeGreaterThan(baselineHr + 15)
+
+    // Past expiry: the additive contribution is reversed; drift holds baseline.
+    drive(fake, 1200)
+    expect(engine.state.hr).toBeCloseTo(baselineHr, 0)
+  })
+
+  it('only reverses its own contribution when another effect is still active', () => {
+    const fake = createRuntime()
+    const engine = new SimulationEngine({ runtime: fake.runtime })
+    engine.start(createScenario())
+    const baselineHr = engine.state.hr
+
+    // Short effect (+10, expires ~500ms) and a long one (+30, expires ~5s).
+    engine.applyIntervention(timedIntervention('short', 10, 50, 500))
+    engine.applyIntervention(timedIntervention('long', 30, 50, 5000))
+
+    drive(fake, 200)
+    expect(engine.state.hr).toBeGreaterThan(baselineHr + 35)
+
+    // After the short one wears off, only its +10 is removed; +30 remains.
+    drive(fake, 600)
+    expect(engine.state.hr).toBeGreaterThan(baselineHr + 25)
+    expect(engine.state.hr).toBeLessThan(baselineHr + 31)
+  })
+
+  it('advances and expires all effects with no iteration cap (>20 simultaneous)', () => {
+    const fake = createRuntime()
+    const engine = new SimulationEngine({ runtime: fake.runtime })
+    engine.start(createScenario())
+    const baselineHr = engine.state.hr
+
+    // 25 distinct effects, each +2 HR — more than the old hard-coded cap of 20.
+    for (let i = 0; i < 25; i++) {
+      engine.applyIntervention(timedIntervention(`eff-${i}`, 2, 50, 1000))
+    }
+
+    // All 25 fire: HR climbs well past baseline + 20*2 (the old capped loop
+    // would have stopped advancing at 20 effects, leaving HR at +40 or less).
+    drive(fake, 200)
+    expect(engine.state.hr).toBeGreaterThan(baselineHr + 45)
+
+    // All 25 expire and reverse — nothing leaks, HR returns to baseline.
+    drive(fake, 1200)
+    expect(engine.state.hr).toBeCloseTo(baselineHr, 0)
   })
 })
 

@@ -71,14 +71,48 @@ export interface ActiveEffect {
   intervention: Intervention
   remainingMs: number
   elapsedMs: number
+  /** True once the onset delta has been applied to state — gates the reversal. */
+  onsetApplied: boolean
 }
+
+/**
+ * Upper bound on concurrently-active timed effects. Enforced at queue time
+ * (oldest is dropped) so the tick loop can always iterate the full array —
+ * never an iteration cap, which would silently leak effects past the bound.
+ */
+export const MAX_ACTIVE_EFFECTS = 64
 
 export function createActiveEffect(intervention: Intervention): ActiveEffect {
   return {
     intervention,
     remainingMs: intervention.durationMs,
     elapsedMs: 0,
+    onsetApplied: false,
   }
+}
+
+/**
+ * Return a modifier that negates only the additive `*Delta` contributions of
+ * `mod`, dropping every absolute/baseline field. Applied when a timed effect
+ * expires so a drug bolus wears off instead of raising vitals forever.
+ * Absolute fields (e.g. `ecgRhythm`, `consciousness`) are deliberately NOT
+ * reversed — a rhythm converted by a drug should stay converted.
+ */
+export function invertModifierDeltas(mod: PatientModifier): PatientModifier {
+  const inverted: PatientModifier = {}
+  if (mod.hrDelta) inverted.hrDelta = -mod.hrDelta
+  if (mod.spo2Delta) inverted.spo2Delta = -mod.spo2Delta
+  if (mod.etco2Delta) inverted.etco2Delta = -mod.etco2Delta
+  if (mod.rrDelta) inverted.rrDelta = -mod.rrDelta
+  if (mod.tempDelta) inverted.tempDelta = -mod.tempDelta
+  if (mod.nibpDelta) {
+    const nibpDelta: { sys?: number; dia?: number; map?: number } = {}
+    if (mod.nibpDelta.sys) nibpDelta.sys = -mod.nibpDelta.sys
+    if (mod.nibpDelta.dia) nibpDelta.dia = -mod.nibpDelta.dia
+    if (mod.nibpDelta.map !== undefined) nibpDelta.map = -mod.nibpDelta.map
+    inverted.nibpDelta = nibpDelta
+  }
+  return inverted
 }
 
 export function applyModifier(state: PatientState, mod: PatientModifier): void {

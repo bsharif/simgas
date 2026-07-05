@@ -1,6 +1,6 @@
 import { type PatientState, createBaselineState, BUFFER_SIZE } from './patient'
 import type { Scenario } from './scenario'
-import { type Intervention, type ActiveEffect, type PatientModifier, applyModifier, applyDrift, createActiveEffect } from './interventions'
+import { type Intervention, type ActiveEffect, type PatientModifier, applyModifier, applyDrift, createActiveEffect, invertModifierDeltas, MAX_ACTIVE_EFFECTS } from './interventions'
 import { type DoseEntry, makeDoseLedger, recordDose, canApply } from './doseLedger'
 import { generateECGSample, generateSpO2Sample, generateETCO2Sample, generateRespSample, generateArterialSample, SAMPLES_PER_TICK } from './waveforms'
 
@@ -239,6 +239,15 @@ export class SimulationEngine {
     recordDose(this.doseLedger, intervention.id, elapsedSec)
 
     if (intervention.durationMs > 0) {
+      // Cap at queue time so the tick loop can always iterate the whole array.
+      // Drop the oldest active effect (reversing its contribution if it fired)
+      // rather than silently leaking effects past an iteration bound.
+      if (this.activeEffects.length >= MAX_ACTIVE_EFFECTS) {
+        const [oldest] = this.activeEffects.splice(0, 1)
+        if (oldest?.onsetApplied) {
+          applyModifier(this.state, invertModifierDeltas(oldest.intervention.effect))
+        }
+      }
       this.activeEffects.push(createActiveEffect(intervention))
     } else {
       applyModifier(this.state, intervention.effect)
@@ -246,6 +255,40 @@ export class SimulationEngine {
 
     this.broadcastEvent(`→ ${intervention.label}`)
     this.broadcastDoseLedger()
+  }
+
+  /**
+   * Advance every active timed effect by `deltaMs`. On onset crossing the
+   * effect's delta is applied once; on expiry the additive contribution is
+   * reversed (via invertModifierDeltas) so a timed drug bolus wears off instead
+   * of raising vitals forever. The reversal writes to `state` (on top of the
+   * drift trajectory), never to driftBaseline, preserving the drift invariant.
+   * Iterates the full array — the cap is enforced at queue time, not here.
+   */
+  private advanceEffects(deltaMs: number): void {
+    for (let i = 0; i < this.activeEffects.length; i++) {
+      const effect = this.activeEffects[i]
+      effect.elapsedMs += deltaMs
+      effect.remainingMs -= deltaMs
+
+      const onsetProgress = effect.elapsedMs / effect.intervention.onsetMs
+      if (!effect.onsetApplied && onsetProgress >= 1) {
+        applyModifier(this.state, effect.intervention.effect)
+        effect.onsetApplied = true
+        this.broadcastEvent(`  ${effect.intervention.label} taking effect`)
+      }
+
+      if (effect.remainingMs <= 0) {
+        // Only reverse what was actually applied: an effect that expires before
+        // its onset fired never touched state, so there's nothing to undo.
+        if (effect.onsetApplied) {
+          applyModifier(this.state, invertModifierDeltas(effect.intervention.effect))
+          this.broadcastEvent(`  ${effect.intervention.label} wearing off`)
+        }
+        this.activeEffects.splice(i, 1)
+        i--
+      }
+    }
   }
 
   /** Snapshot of the current dose ledger for UI consumers. */
@@ -407,23 +450,7 @@ export class SimulationEngine {
       applyDrift(this.state, deltaMs / 1000)
     }
 
-    const maxEffects = 20
-    for (let i = 0; i < this.activeEffects.length && i < maxEffects; i++) {
-      const effect = this.activeEffects[i]
-      effect.elapsedMs += deltaMs
-      effect.remainingMs -= deltaMs
-
-      const onsetProgress = effect.elapsedMs / effect.intervention.onsetMs
-      if (onsetProgress >= 1 && effect.elapsedMs - deltaMs < effect.intervention.onsetMs) {
-        applyModifier(this.state, effect.intervention.effect)
-        this.broadcastEvent(`  ${effect.intervention.label} taking effect`)
-      }
-
-      if (effect.remainingMs <= 0) {
-        this.activeEffects.splice(i, 1)
-        i--
-      }
-    }
+    this.advanceEffects(deltaMs)
 
     const elapsedSec = this.elapsedMs / 1000
 
