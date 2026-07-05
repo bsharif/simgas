@@ -6,6 +6,21 @@
  * Used only on author-controlled scenario bodies so we don't need a full
  * markdown library (saves ~50 kB gzip).
  *
+ * ═══════════════════════════════════════════════════════════════════════
+ * SECURITY INVARIANT — do not break this.
+ * See markdown.test.ts for adversarial regression tests.
+ *
+ * This renderer is safe against stored XSS because of THREE properties:
+ *   1. escapeHtml() runs FIRST, before any formatting regexes.
+ *   2. The output wraps content in a FIXED ALLOW-LIST of tags
+ *      (<h1..3>, <p>, <ul>/<ol>/<li>, <strong>, <em>, <code>).
+ *   3. No URL-bearing syntax (no links, no images, no raw HTML).
+ *
+ * If you add links (`[text](url)`), images (`![alt](src)`), or raw HTML
+ * passthrough you MUST first introduce a real sanitizer (e.g. DOMPurify).
+ * Until then: escape-first, fixed tag allow-list, no URL syntax.
+ * ═══════════════════════════════════════════════════════════════════════
+ *
  * Output is escaped, then formatted: untrusted input would only contain
  * HTML-encoded characters in the final string.
  */
