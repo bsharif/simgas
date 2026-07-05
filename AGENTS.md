@@ -61,7 +61,11 @@ tasks/        Active work and backlog tracking (this system)
 
 - `npm test` — Vitest, runs once (non-watch). Tests live in `engine/**/*.test.ts` and `server/**/*.test.ts`.
 - Single test: `npx vitest run engine/patient.test.ts` (or add `-t "name"` to filter).
-- `npm run coverage` — Vitest with coverage.
+- `npm run coverage` — Vitest with coverage. CI runs this (not `npm test`) and fails if
+  `engine/**` or `server/**` drop below the thresholds in `vite.config.ts`. These are a
+  **ratchet**: when coverage rises meaningfully, raise the thresholds; never lower them to
+  make a PR pass without a recorded decision in `docs/decisions.md`. UI thresholds are
+  deferred until component-test infrastructure lands.
 - `npm run test:e2e` — Playwright E2E (`npm run test:e2e:ui` for the interactive runner).
 - `npm run lint:scenarios` — validates every `.md` scenario (schema, intervention/phase refs,
   predicate syntax, reachability). Run this after any scenario content change.

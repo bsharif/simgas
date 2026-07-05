@@ -32,8 +32,16 @@ jobs:
       - name: Lint scenarios
         run: npm run lint:scenarios
 
-      - name: Test
-        run: npm run test
+      - name: Test (with coverage thresholds)
+        run: npm run coverage
+
+      - name: Upload coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+          retention-days: 7
 
       - name: Build
         run: npm run build
