@@ -1,43 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import WebSocket from 'ws'
 import { createApp, createHttpServer, createHeartbeatTracker } from './index'
-import type { ServerMessage } from '../shared/protocol'
-
-function nextMessage(ws: WebSocket): Promise<ServerMessage> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('timed out waiting for message')), 1_000)
-    ws.once('message', data => {
-      clearTimeout(timer)
-      resolve(JSON.parse(data.toString()) as ServerMessage)
-    })
-  })
-}
-
-function openWs(url: string): Promise<WebSocket> {
-  return new Promise((resolve, reject) => {
-    const ws = new WebSocket(url)
-    ws.once('open', () => resolve(ws))
-    ws.once('error', reject)
-  })
-}
-
-function waitForMessageCount(messages: ServerMessage[], count: number): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const start = Date.now()
-    const check = () => {
-      if (messages.length >= count) {
-        resolve()
-        return
-      }
-      if (Date.now() - start > 1_000) {
-        reject(new Error('timed out waiting for messages'))
-        return
-      }
-      setTimeout(check, 1)
-    }
-    check()
-  })
-}
+import { collectMessages, openWs, waitForMessage, waitForMessageCount } from './testUtils'
 
 describe('createApp', () => {
   it('returns ok from health endpoint', async () => {
@@ -61,14 +24,13 @@ describe('createApp', () => {
 
     const trainer = await openWs(`ws://127.0.0.1:${address.port}/ws`)
     trainer.send(JSON.stringify({ type: 'create_session', name: 'Trainer', scenarioId: 'anaphylaxis' }))
-    const created = await nextMessage(trainer)
+    const created = await waitForMessage(trainer)
     if (created.type !== 'session_created') throw new Error(`unexpected message: ${created.type}`)
 
     const trainee = await openWs(`ws://127.0.0.1:${address.port}/ws`)
-    const traineeMessages: ServerMessage[] = []
-    trainee.on('message', data => traineeMessages.push(JSON.parse(data.toString()) as ServerMessage))
+    const traineeMessages = collectMessages(trainee)
     trainee.send(JSON.stringify({ type: 'join_session', sessionCode: created.sessionCode, name: 'John' }))
-    await waitForMessageCount(traineeMessages, 2)
+    await waitForMessageCount(traineeMessages, 2, trainee)
     const [joined, info] = traineeMessages
 
     trainee.close()
@@ -92,7 +54,7 @@ describe('createApp', () => {
 
     const ws = await openWs(`ws://127.0.0.1:${address.port}/ws`)
     ws.send(JSON.stringify({ type: 'join_session', sessionCode: 'ZZZZZZ', name: 'John' }))
-    const reply = await nextMessage(ws)
+    const reply = await waitForMessage(ws)
 
     ws.close()
     server.close()
@@ -108,7 +70,7 @@ describe('createApp', () => {
 
     const ws = await openWs(`ws://127.0.0.1:${address.port}/ws`)
     ws.send(JSON.stringify({ type: 'pause' }))
-    const reply = await nextMessage(ws)
+    const reply = await waitForMessage(ws)
 
     ws.close()
     server.close()
@@ -124,7 +86,7 @@ describe('createApp', () => {
 
     const ws = await openWs(`ws://127.0.0.1:${address.port}/ws`)
     ws.send('not json at all')
-    const reply = await nextMessage(ws)
+    const reply = await waitForMessage(ws)
 
     ws.close()
     server.close()
@@ -140,7 +102,7 @@ describe('createApp', () => {
 
     const ws = await openWs(`ws://127.0.0.1:${address.port}/ws`)
     ws.send(JSON.stringify({ type: 'reconnect', sessionCode: 'ZZZZZZ', token: 'tok_nope' }))
-    const reply = await nextMessage(ws)
+    const reply = await waitForMessage(ws)
 
     ws.close()
     server.close()
