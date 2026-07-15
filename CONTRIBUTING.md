@@ -39,6 +39,21 @@ validates the mechanics: predicate syntax, known variables/functions,
 intervention and phase id references, rubric ids, shadowed phases, and
 reachability of an ending.
 
+### Predicate & duration authoring quick reference
+
+`enter_when`/`resolve_when`/`fail_when` use the predicate mini-language:
+
+- **Operators**: `&&` `||` `!`, comparisons `< <= > >= == !=`, parentheses, unary `-`/`+`.
+  Numeric `==`/`!=` use a small epsilon, so `fio2 == 1` is safe against drift float noise.
+- **Variables**: `time`, `phase_elapsed`, `hr`, `spo2`, `etco2`, `rr`, `temp`, `nibp_sys`,
+  `nibp_dia`, `nibp_map`, `fio2`, `vt`, `peep`, `gas_flow`, `sevoflurane`, `vent_mode`,
+  `manual_vent`, `tube_position`, `capnography_shape`, `ecg_rhythm`.
+- **Functions**: `any('id-glob')`, `count('id-glob')`, `phase_done('phase-id')`.
+- **Durations** (`at:` on events): `ms`, `s`, or `m` — e.g. `500ms`, `30s`, `1.5s`, `2m`.
+- An unknown variable/function, a malformed number (`1.2.3`), or a syntax error fails at
+  **load time** (and `npm run lint:scenarios`) with the scenario/phase/field named and a caret
+  under the offending column — never mid-run.
+
 Every scenario PR must also pass **clinical review**. Copy this checklist
 into the PR description and have a clinician complete it:
 

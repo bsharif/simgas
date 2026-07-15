@@ -7,7 +7,13 @@ import {
   type Baseline,
   parseDurationSec,
 } from './schema'
-import { compilePredicate, type PredicateContext } from './predicate'
+import {
+  compilePredicate,
+  inspectPredicate,
+  KNOWN_PREDICATE_VARIABLES,
+  KNOWN_PREDICATE_FUNCTIONS,
+  type PredicateContext,
+} from './predicate'
 
 /**
  * Convert a parsed ScenarioSpec into the runtime Scenario object that the
@@ -15,7 +21,31 @@ import { compilePredicate, type PredicateContext } from './predicate'
  * (current phase, fired events, completed phases) inside the `check` closure
  * so the engine can stay scenario-agnostic.
  */
+/**
+ * Fail fast at load time on a predicate that references an unknown variable or
+ * function, naming the scenario, phase, and field — instead of throwing
+ * mid-teaching-session on the first tick that evaluates it.
+ */
+function validatePredicate(scenarioId: string, phaseId: string, field: string, source: string): void {
+  const info = inspectPredicate(source)
+  const unknownVar = info.variables.find(v => !KNOWN_PREDICATE_VARIABLES.has(v))
+  if (unknownVar) {
+    throw new Error(`scenario '${scenarioId}', phase '${phaseId}', ${field}: unknown variable '${unknownVar}'`)
+  }
+  const unknownFn = info.functions.find(f => !KNOWN_PREDICATE_FUNCTIONS.has(f))
+  if (unknownFn) {
+    throw new Error(`scenario '${scenarioId}', phase '${phaseId}', ${field}: unknown function '${unknownFn}'`)
+  }
+}
+
 export function specToScenario(spec: ScenarioSpec): Scenario {
+  // Validate every predicate at load so typos surface here, not mid-run.
+  for (const phase of spec.phases) {
+    if (phase.enter_when) validatePredicate(spec.id, phase.id, 'enter_when', phase.enter_when)
+    if (phase.resolve_when) validatePredicate(spec.id, phase.id, 'resolve_when', phase.resolve_when)
+    if (phase.fail_when) validatePredicate(spec.id, phase.id, 'fail_when', phase.fail_when)
+  }
+
   // Pre-compile predicates so each tick doesn't re-parse expression strings.
   const compiledPhases = spec.phases.map((phase, idx) => ({
     spec: phase,

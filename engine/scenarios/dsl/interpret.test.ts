@@ -183,3 +183,27 @@ describe('specToScenario interpreter', () => {
     expect(r.modifiers.hr).toBe(78)
   })
 })
+
+describe('specToScenario load-time predicate validation', () => {
+  function withPredicate(field: 'enter_when' | 'fail_when', expr: string): ScenarioSpec {
+    const spec = structuredClone(SPEC)
+    spec.phases[1] = { ...spec.phases[1], [field]: expr }
+    return spec
+  }
+
+  it('throws at load naming scenario/phase/field for an unknown variable', () => {
+    expect(() => specToScenario(withPredicate('enter_when', 'heartrate > 100'))).toThrow(
+      /scenario 'demo', phase 'untreated', enter_when: unknown variable 'heartrate'/,
+    )
+  })
+
+  it('throws at load for an unknown function', () => {
+    expect(() => specToScenario(withPredicate('fail_when', "given('drug-x')"))).toThrow(
+      /unknown function 'given'/,
+    )
+  })
+
+  it('accepts predicates that reference only known variables and functions', () => {
+    expect(() => specToScenario(withPredicate('enter_when', "hr > 120 && any('drug-*')"))).not.toThrow()
+  })
+})

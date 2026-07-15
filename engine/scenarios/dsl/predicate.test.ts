@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { createBaselineState } from '../../patient'
-import { evaluatePredicate, parsePredicate, type PredicateContext } from './predicate'
+import { evaluatePredicate, parsePredicate, formatPredicateError, type PredicateContext } from './predicate'
 
 function makeCtx(over: Partial<PredicateContext> = {}): PredicateContext {
   return {
@@ -82,5 +82,39 @@ describe('predicate tokenizer + parser', () => {
     state.hr = 130
     const ctx = makeCtx({ state })
     expect(evaluatePredicate('spo2 < 92 && hr > 100', ctx)).toBe(true)
+  })
+})
+
+describe('predicate hardening (author foot-guns)', () => {
+  it('supports negative numeric literals (unary minus)', () => {
+    expect(evaluatePredicate('temp > -1', makeCtx({ state: { ...createBaselineState(), temp: 0 } }))).toBe(true)
+    const cold = makeCtx({ state: { ...createBaselineState(), temp: -2 } })
+    expect(evaluatePredicate('temp > -1', cold)).toBe(false)
+    // Unary minus on a bare literal.
+    expect(evaluatePredicate('-5 < 0', makeCtx())).toBe(true)
+  })
+
+  it('rejects a malformed number instead of silently parsing a prefix', () => {
+    // "1.2.3" used to tokenize as one number and parseFloat to 1.2.
+    expect(() => parsePredicate('time > 1.2.3')).toThrow(/malformed number/)
+  })
+
+  it('renders a caret under the offending column in parse errors', () => {
+    let message = ''
+    try { parsePredicate("time > 30 && any('x'") } catch (err) { message = (err as Error).message }
+    expect(message).toContain('^')
+    // The caret line + the source expression are both present.
+    expect(message).toContain("time > 30 && any('x'")
+  })
+
+  it('formatPredicateError points at the given column', () => {
+    const rendered = formatPredicateError('abc', 1, 'boom')
+    expect(rendered).toBe('boom\n  abc\n   ^')
+  })
+
+  it('uses an epsilon for numeric equality (drift-tolerant)', () => {
+    const ctx = makeCtx({ state: { ...createBaselineState(), fio2: 1.0000001 } })
+    expect(evaluatePredicate('fio2 == 1', ctx)).toBe(true)
+    expect(evaluatePredicate('fio2 != 1', ctx)).toBe(false)
   })
 })

@@ -54,10 +54,25 @@ type Ast =
   | { kind: 'lit'; value: number | string | boolean }
   | { kind: 'var'; name: string }
   | { kind: 'call'; name: string; args: Ast[] }
-  | { kind: 'unary'; op: '!'; arg: Ast }
+  | { kind: 'unary'; op: '!' | '-'; arg: Ast }
   | { kind: 'binary'; op: string; left: Ast; right: Ast }
 
 const KEYWORDS = new Set(['true', 'false'])
+
+/** Epsilon for numeric `==`/`!=` so comparisons survive drift float noise. */
+const NUMERIC_EQ_EPSILON = 1e-6
+
+/**
+ * Render a predicate error with the source expression and a caret under the
+ * offending column, so non-developer authors can see exactly where it failed:
+ *
+ *   time > 30 && any('adrenaline-*'
+ *                                  ^ expected ")"
+ */
+export function formatPredicateError(source: string, pos: number, message: string): string {
+  const clamped = Math.max(0, Math.min(pos, source.length))
+  return `${message}\n  ${source}\n  ${' '.repeat(clamped)}^`
+}
 
 function tokenize(input: string): Token[] {
   const tokens: Token[] = []
@@ -93,10 +108,19 @@ function tokenize(input: string): Token[] {
 
     if (c >= '0' && c <= '9') {
       const start = i
+      let dots = 0
       while (i < len && (
         (input[i] >= '0' && input[i] <= '9') || input[i] === '.'
-      )) i++
-      tokens.push({ kind: 'number', value: input.slice(start, i), pos: start })
+      )) {
+        if (input[i] === '.') dots++
+        i++
+      }
+      const slice = input.slice(start, i)
+      // Reject malformed numbers (e.g. "1.2.3") instead of silently parsing 1.2.
+      if (dots > 1 || slice.endsWith('.')) {
+        throw new Error(formatPredicateError(input, start, `malformed number ${JSON.stringify(slice)}`))
+      }
+      tokens.push({ kind: 'number', value: slice, pos: start })
       continue
     }
 
@@ -108,7 +132,7 @@ function tokenize(input: string): Token[] {
       continue
     }
 
-    if (c === '!' || c === '<' || c === '>') {
+    if (c === '!' || c === '<' || c === '>' || c === '-' || c === '+') {
       tokens.push({ kind: 'op', value: c, pos: i })
       i++
       continue
@@ -126,7 +150,7 @@ function tokenize(input: string): Token[] {
       continue
     }
 
-    throw new Error(`unexpected character ${JSON.stringify(c)} at ${i} in: ${input}`)
+    throw new Error(formatPredicateError(input, i, `unexpected character ${JSON.stringify(c)}`))
   }
 
   return tokens
@@ -145,7 +169,7 @@ class Parser {
     const ast = this.parseOr()
     if (this.idx < this.tokens.length) {
       const t = this.tokens[this.idx]
-      throw new Error(`unexpected token ${JSON.stringify(t.value)} at ${t.pos} in: ${this.source}`)
+      throw new Error(formatPredicateError(this.source, t.pos, `unexpected token ${JSON.stringify(t.value)}`))
     }
     return ast
   }
@@ -198,12 +222,22 @@ class Parser {
       const arg = this.parseUnary()
       return { kind: 'unary', op: '!', arg }
     }
+    if (this.peekOp('-')) {
+      this.idx++
+      const arg = this.parseUnary()
+      return { kind: 'unary', op: '-', arg }
+    }
+    // A leading unary '+' is a no-op; accept and discard it.
+    if (this.peekOp('+')) {
+      this.idx++
+      return this.parseUnary()
+    }
     return this.parsePrimary()
   }
 
   private parsePrimary(): Ast {
     if (this.idx >= this.tokens.length) {
-      throw new Error(`unexpected end of expression in: ${this.source}`)
+      throw new Error(formatPredicateError(this.source, this.source.length, 'unexpected end of expression'))
     }
     const t = this.tokens[this.idx]
     if (t.kind === 'number') {
@@ -241,7 +275,7 @@ class Parser {
       this.expect('rparen')
       return inner
     }
-    throw new Error(`unexpected ${t.kind} ${JSON.stringify(t.value)} at ${t.pos} in: ${this.source}`)
+    throw new Error(formatPredicateError(this.source, t.pos, `unexpected ${t.kind} ${JSON.stringify(t.value)}`))
   }
 
   private peek(kind: TokenKind): boolean {
@@ -257,7 +291,9 @@ class Parser {
   private expect(kind: TokenKind): Token {
     if (!this.peek(kind)) {
       const t = this.tokens[this.idx]
-      throw new Error(`expected ${kind}, got ${t ? `${t.kind} ${JSON.stringify(t.value)}` : 'end'} in: ${this.source}`)
+      const pos = t ? t.pos : this.source.length
+      const got = t ? `${t.kind} ${JSON.stringify(t.value)}` : 'end of expression'
+      throw new Error(formatPredicateError(this.source, pos, `expected ${kind}, got ${got}`))
     }
     return this.tokens[this.idx++]
   }
@@ -339,8 +375,8 @@ function evalAst(ast: Ast, ctx: PredicateContext): number | string | boolean {
     }
 
     case 'unary': {
-      const v = evalAst(ast.arg, ctx)
-      return !v
+      if (ast.op === '-') return -asNumber(evalAst(ast.arg, ctx), 'unary -')
+      return !evalAst(ast.arg, ctx)
     }
 
     case 'binary': {
@@ -349,8 +385,14 @@ function evalAst(ast: Ast, ctx: PredicateContext): number | string | boolean {
       switch (ast.op) {
         case '&&': return Boolean(l) && Boolean(r)
         case '||': return Boolean(l) || Boolean(r)
-        case '==': return l === r
-        case '!=': return l !== r
+        case '==':
+          return typeof l === 'number' && typeof r === 'number'
+            ? Math.abs(l - r) < NUMERIC_EQ_EPSILON
+            : l === r
+        case '!=':
+          return typeof l === 'number' && typeof r === 'number'
+            ? Math.abs(l - r) >= NUMERIC_EQ_EPSILON
+            : l !== r
         case '<':  return asNumber(l, '<') <  asNumber(r, '<')
         case '<=': return asNumber(l, '<=') <= asNumber(r, '<=')
         case '>':  return asNumber(l, '>') >  asNumber(r, '>')

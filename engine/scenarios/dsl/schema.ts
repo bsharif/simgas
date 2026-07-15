@@ -11,7 +11,9 @@ import { z } from 'zod'
 
 const DurationStringSchema = z
   .string()
-  .regex(/^\d+(\.\d+)?\s*s$/, { message: "duration must look like '30s' or '1.5s'" })
+  .regex(/^\d+(\.\d+)?\s*(ms|s|m)$/, {
+    message: "duration must look like '500ms', '30s', '1.5s', or '2m' (units: ms, s, m)",
+  })
 
 const NibpSchema = z
   .object({
@@ -142,8 +144,12 @@ export type Baseline = z.infer<typeof BaselineSchema>
 /**
  * Parse a duration string like "30s" or "1.5s" into seconds.
  */
+const DURATION_UNIT_SECONDS: Record<string, number> = { ms: 0.001, s: 1, m: 60 }
+
 export function parseDurationSec(s: string): number {
-  const match = /^(\d+(?:\.\d+)?)\s*s$/.exec(s)
-  if (!match) throw new Error(`invalid duration: ${JSON.stringify(s)}`)
-  return parseFloat(match[1])
+  const match = /^(\d+(?:\.\d+)?)\s*(ms|s|m)$/.exec(s)
+  if (!match) {
+    throw new Error(`invalid duration ${JSON.stringify(s)} — accepted units: ms, s, m (e.g. '500ms', '30s', '2m')`)
+  }
+  return parseFloat(match[1]) * DURATION_UNIT_SECONDS[match[2]]
 }
