@@ -16,6 +16,13 @@ context to `docs/decisions.md` if the work involved a significant design choice.
 
 ## Medium priority
 
+- **Vital-field descriptor table refactor** (`plans/vital-field-descriptor-table.md`): collapse the
+  4–6-way hand-enumerated vital-field duplication (`applyModifier`/`applyDrift`/`applySnap`/
+  `applyBaseline`/predicate `var`/alarm `rawValue`) into one `VITAL_FIELDS` descriptor table so
+  "add a vital" is a one-place change. Pure refactor — behaviour must stay byte-identical (the
+  ~300-test suite is the safety net). Deferred from the 2026-07-05 plan-execution pass: it is
+  maintainability-only (no user-facing change) and best done as a focused mechanical pass.
+
 - Add UI-level automated tests — Vitest currently only covers `engine/**` and `server/**`; UI
   correctness relies on Playwright E2E plus manual testing.
 
