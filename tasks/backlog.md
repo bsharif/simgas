@@ -16,6 +16,12 @@ context to `docs/decisions.md` if the work involved a significant design choice.
 
 ## Medium priority
 
+- Unify debrief visibility (deferred half of `plans/unify-debrief-views.md`): replace the three
+  divergent dismiss state machines (SimulationView keys by scenario id; TraineeView by
+  session_summary object identity; TrainerView by a {summary, open} tuple + debrief_open) with one
+  `useDebriefVisibility(runKey, groupOpen?)` hook returning {isOpen, dismiss, reopen}. May need a
+  stable run id on session_summary. The shared DebriefLayout (the markup dedup) already shipped;
+  the 3 visibility machines currently work, so this is a consistency/robustness follow-up.
 - UI render-performance — structural pass (deferred half of
   `plans/ui-render-performance-pass.md`): split SimulationBridge into stable-commands +
   fast-state contexts, scope solo vs remote providers to their screens (so a remote session
