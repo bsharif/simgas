@@ -59,8 +59,16 @@ tasks/        Active work and backlog tracking (this system)
 
 ## Testing instructions
 
-- `npm test` — Vitest, runs once (non-watch). Tests live in `engine/**/*.test.ts` and `server/**/*.test.ts`.
-- Single test: `npx vitest run engine/patient.test.ts` (or add `-t "name"` to filter).
+- `npm test` — Vitest, runs once (non-watch). Two projects (`vite.config.ts`): **node** for
+  logic + pure helpers (`engine/**`, `server/**`, `shared/**`, `ui/**/*.test.ts`) and **jsdom**
+  for React component tests (`ui/**/*.test.tsx`).
+- **Component tests**: put render/interaction tests next to the component as `*.test.tsx`; they
+  run in jsdom with `@testing-library/react` + jest-dom matchers (setup: `ui/test/setup.ts`,
+  which stubs canvas). Target props/DOM semantics, not pixels — waveform drawing stays E2E.
+  Seed examples: `ui/components/Monitor/NumericTile.test.tsx`, `SessionErrorScreen.test.tsx`,
+  `Debrief/RubricReport.test.tsx`, `RightPanel/RightPanel.test.tsx`.
+- Single test: `npx vitest run engine/patient.test.ts` (or add `-t "name"` to filter);
+  `npx vitest run --project jsdom` for just component tests.
 - `npm run coverage` — Vitest with coverage. CI runs this (not `npm test`) and fails if
   `engine/**` or `server/**` drop below the thresholds in `vite.config.ts`. These are a
   **ratchet**: when coverage rises meaningfully, raise the thresholds; never lower them to

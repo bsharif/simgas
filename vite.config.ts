@@ -12,15 +12,34 @@ export default defineConfig({
     },
   },
   test: {
-    environment: 'node',
-    // engine/ holds the simulation logic; ui/ tests must be node-environment
-    // pure functions (no DOM). Components are smoke-tested manually for now.
-    include: ['engine/**/*.test.ts', 'ui/**/*.test.ts', 'server/**/*.test.ts'],
+    // Two projects so the fast node suite doesn't pay jsdom startup:
+    //  - node:  engine/server logic + pure ui helpers (*.test.ts)
+    //  - jsdom: React component render/interaction tests (*.test.tsx)
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'node',
+          environment: 'node',
+          include: ['engine/**/*.test.ts', 'server/**/*.test.ts', 'shared/**/*.test.ts', 'ui/**/*.test.ts'],
+        },
+      },
+      {
+        extends: true,
+        test: {
+          name: 'jsdom',
+          environment: 'jsdom',
+          include: ['ui/**/*.test.tsx'],
+          setupFiles: ['./ui/test/setup.ts'],
+        },
+      },
+    ],
     coverage: {
       provider: 'v8',
       reporter: ['text', 'html', 'json-summary'],
       include: ['engine/**', 'server/**', 'ui/**'],
-      exclude: ['**/*.test.ts', 'ui/main.tsx'],
+      // Exclude test files and test-only infrastructure from product coverage.
+      exclude: ['**/*.test.ts', '**/*.test.tsx', 'ui/main.tsx', 'server/testUtils.ts', 'ui/test/**'],
       // Ratchet thresholds: set just below measured coverage (2026-07-05:
       // engine ~88/85/86/79, server ~85/83/90/71 lines/stmts/funcs/branches).
       // When coverage rises meaningfully, raise these; never lower them to

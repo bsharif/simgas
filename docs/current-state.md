@@ -34,8 +34,10 @@ planned.
 
 ## Partially implemented / known limitations
 
-- UI is not unit-tested — Vitest only picks up `engine/**` and `server/**`; UI correctness relies
-  on E2E coverage and manual testing.
+- UI component testing is bootstrapped — Vitest runs a jsdom project for `ui/**/*.test.tsx`
+  (Testing Library) alongside the node project, with seed tests for NumericTile,
+  SessionErrorScreen, RubricReport, and RightPanel. Coverage is still thin (a seed suite, not
+  broad component coverage) and canvas waveform drawing remains E2E/manual territory.
 - No native iOS app yet — the engine is designed to be portable to Swift, but that port hasn't
   started (see `docs/product.md` philosophy note and the PRD's iOS launch target).
 - Optional/future PRD parameters (CVP display beyond basic support, BIS, neuromuscular monitoring,

@@ -23,8 +23,10 @@ context to `docs/decisions.md` if the work involved a significant design choice.
   ~300-test suite is the safety net). Deferred from the 2026-07-05 plan-execution pass: it is
   maintainability-only (no user-facing change) and best done as a focused mechanical pass.
 
-- Add UI-level automated tests — Vitest currently only covers `engine/**` and `server/**`; UI
-  correctness relies on Playwright E2E plus manual testing.
+- Expand UI component-test coverage — the jsdom + Testing Library harness is now in place
+  (`ui/**/*.test.tsx`, seed tests for NumericTile/SessionErrorScreen/RubricReport/RightPanel, see
+  `docs/decisions.md`/`AGENTS.md`). Broaden coverage to more components and add UI coverage
+  thresholds once the suite is substantial.
 
 ## Low priority
 
