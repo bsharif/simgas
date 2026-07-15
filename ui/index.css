@@ -1271,6 +1271,26 @@ body {
 .numeric--alarm-yellow { animation: numeric-alarm-flash-yellow 1.2s  ease-in-out infinite; }
 .numeric--alarm-cyan   { animation: numeric-alarm-flash-cyan   2.0s  ease-in-out infinite; }
 
+/*
+ * Reduced-motion (WCAG 2.1 SC 2.3.3): replace decorative infinite animations
+ * (alarm blink/pulse) with steady high-visibility states so vestibular-sensitive
+ * users aren't subjected to continuous flashing. The alarm *information* is
+ * preserved — a steady solid border in the severity hue (reinforced by the
+ * numeric limits) stays legible without motion. Waveform sweep is canvas-drawn
+ * content motion, not CSS animation, and is intentionally kept.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .monitor-band__zeroing-label,
+  .nbp-panel__measuring,
+  .connection-banner--error {
+    animation: none !important;
+    opacity: 1 !important;
+  }
+  .numeric--alarm-red    { animation: none !important; box-shadow: inset 0 0 0 2px rgba(255, 0, 51, 0.9) !important; }
+  .numeric--alarm-yellow { animation: none !important; box-shadow: inset 0 0 0 2px rgba(255, 196, 0, 0.85) !important; }
+  .numeric--alarm-cyan   { animation: none !important; box-shadow: inset 0 0 0 2px rgba(80, 220, 240, 0.7) !important; }
+}
+
 
 .intellivue-rhythm {
   position: absolute;
