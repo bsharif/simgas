@@ -52,7 +52,7 @@ const TraineeView: FC<{ onLeave: () => void }> = ({ onLeave }) => {
         }}>
           {connectionStatus !== 'connected' ? (
             <>
-              <div style={{ fontSize: 34, marginBottom: 10 }}>⏳</div>
+              <div style={{ fontSize: 34, marginBottom: 10 }} aria-hidden="true">⏳</div>
               <h1 style={{ margin: '0 0 8px', fontSize: 20, color: '#2c2c2c' }}>Joining session...</h1>
               <p style={{ margin: 0, color: '#666', fontSize: 14 }}>
                 Connecting to {sessionCode ? `session ${sessionCode}` : 'the server'}.
@@ -60,7 +60,7 @@ const TraineeView: FC<{ onLeave: () => void }> = ({ onLeave }) => {
             </>
           ) : (
             <>
-              <div style={{ fontSize: 34, marginBottom: 10 }}>🩺</div>
+              <div style={{ fontSize: 34, marginBottom: 10 }} aria-hidden="true">🩺</div>
               <h1 style={{ margin: '0 0 8px', fontSize: 20, color: '#2c2c2c' }}>You're in — waiting for the trainer</h1>
               <p style={{ margin: '0 0 6px', color: '#666', fontSize: 14, lineHeight: 1.5 }}>
                 {trainerName ? `${trainerName} will start the case shortly.` : 'The trainer will start the case shortly.'}

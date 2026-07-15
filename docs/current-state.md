@@ -40,6 +40,10 @@ planned.
   (Testing Library) alongside the node project, with seed tests for NumericTile,
   SessionErrorScreen, RubricReport, and RightPanel. Coverage is still thin (a seed suite, not
   broad component coverage) and canvas waveform drawing remains E2E/manual territory.
+- Accessible alarms: numeric tiles carry a non-colour severity glyph (`***`/`**`/`*`) and an
+  accessible name ("HR 130, critical alarm"); a live region announces alarm onset/escalation to
+  screen readers (throttled to real severity changes); machine sliders expose aria-valuetext and
+  decorative emoji are `aria-hidden`. Colourblind-safe + VoiceOver/NVDA-legible.
 - Reduced motion: a `prefers-reduced-motion: reduce` CSS block replaces the infinite alarm
   blink/pulse animations with steady high-visibility states (waveform sweep is content motion
   and is preserved). An optional in-app "reduce waveform motion" toggle was deferred (backlog).

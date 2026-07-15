@@ -83,6 +83,8 @@ export default function MachinePanel() {
                 max={control.max}
                 step={control.step}
                 value={sliderValue}
+                aria-label={control.label}
+                aria-valuetext={`${control.display(stateValue)} ${control.unit}`}
                 disabled={!commandsAvailable}
                 onChange={event => {
                   const rawValue = Number(event.currentTarget.value)

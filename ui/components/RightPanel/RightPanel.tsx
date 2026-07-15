@@ -187,6 +187,8 @@ const RightPanel: FC<RightPanelProps> = ({ compact = false, trayMode = false }) 
       )}
 
       <div className={eventLogCollapsed ? 'event-log event-log--collapsed' : 'event-log'}>
+        {/* Announce the most recent event to assistive tech (polite). */}
+        <div className="sr-only" aria-live="polite">{eventLog.length > 0 ? eventLog[eventLog.length - 1] : ''}</div>
         <div className="event-log__header">
           <span>Event Log</span>
           {eventLogToggleVisible && (

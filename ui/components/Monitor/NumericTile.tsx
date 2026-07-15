@@ -2,6 +2,7 @@
 import type { FC } from 'react'
 import type { MonitorNumeric } from '../../../engine/monitor/layout'
 import type { AlarmPriority } from '../../../engine/alarms'
+import { alarmGlyph, alarmSeverityWord } from './alarmPresentation'
 
 interface NumericTileProps {
   numeric: MonitorNumeric
@@ -12,15 +13,23 @@ interface NumericTileProps {
 }
 
 const NumericTile: FC<NumericTileProps> = ({ numeric, value, alarmLevel, lineActive = true }) => {
-  const alarmClass = alarmLevel && alarmLevel !== 'none'
-    ? ` numeric--alarm numeric--alarm-${alarmLevel}`
-    : ''
+  const alarming = alarmLevel !== undefined && alarmLevel !== 'none'
+  const alarmClass = alarming ? ` numeric--alarm numeric--alarm-${alarmLevel}` : ''
+  // Non-colour severity marker + a spoken accessible name, so colourblind and
+  // screen-reader users can tell critical from advisory without hue/blink.
+  const glyph = alarming ? alarmGlyph(alarmLevel) : ''
+  const ariaLabel = lineActive
+    ? `${numeric.label} ${value}${alarming ? `, ${alarmSeverityWord(alarmLevel)} alarm` : ''}`
+    : `${numeric.label}, line not inserted`
 
   return (
     <div
       className={`numeric-tile${alarmClass}`}
       style={{ color: numeric.color, borderLeftColor: numeric.color }}
+      role="group"
+      aria-label={ariaLabel}
     >
+      {glyph && <span className="numeric-tile__alarm-glyph" aria-hidden="true">{glyph}</span>}
       <span className="numeric-tile__label">{numeric.label}</span>
       <span
         className={`numeric-tile__value${!lineActive ? ' numeric-tile__value--inactive' : ''}`}

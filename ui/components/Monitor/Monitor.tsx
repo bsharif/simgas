@@ -11,6 +11,7 @@ import NibpPanel from './NibpPanel'
 import SoftKeyRow from './SoftKeyRow'
 import { numericValue, lineIsActive } from './monitorUtils'
 import { useMonitorSimulation } from './useMonitorSimulation'
+import { useAlarmAnnouncements } from '../../hooks/useAlarmAnnouncements'
 
 function formatDateTime(date: Date): string {
   return date.toLocaleString('en-GB', {
@@ -53,10 +54,24 @@ const Monitor: FC = () => {
   // Tiles: enabled numerics whose id is not claimed by any active band.
   const tiles = layout.numerics.filter(n => n.enabled && !pairedNumericIds.has(n.id))
 
+  // Announce alarm onset/escalation to assistive tech (throttled to real
+  // severity changes by the hook, so drifting values don't spam).
+  const describeAlarm = useCallback(
+    (id: NumericId) => {
+      const numeric = layout.numerics.find(n => n.id === id)
+      return numeric ? { label: numeric.label, value: numericValue(id, state) } : undefined
+    },
+    [layout.numerics, state],
+  )
+  const alarmAnnouncement = useAlarmAnnouncements(byNumeric, describeAlarm)
+
   const clockNow = new Date()
 
   return (
     <div className="intellivue-frame" aria-label="IntelliVue style simulation monitor">
+      <div className="sr-only" role="alert" aria-live="assertive" aria-atomic="true">
+        {alarmAnnouncement}
+      </div>
       <div className="intellivue-screen">
 
         <div className="intellivue-status">

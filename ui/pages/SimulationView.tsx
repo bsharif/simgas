@@ -125,7 +125,7 @@ const SimulationView: FC = () => {
             maxWidth: 360,
           }}
         >
-          <span style={{ fontSize: 22 }}>{failed ? '❌' : '✓'}</span>
+          <span style={{ fontSize: 22 }} aria-hidden="true">{failed ? '❌' : '✓'}</span>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ color: '#2c2c2c', fontSize: 14, fontWeight: 600 }}>
               {failed ? 'Scenario Failed' : 'Scenario Complete'}
