@@ -202,6 +202,13 @@ Scenario content changes (new scenario, rubric edits) go through the clinical re
   scenario picker + mode toggle.
 - `remote/` — trainee-facing views for trainer-trainee mode, driven by `shared/protocol.ts`
   messages rather than a local `SimulationEngine`.
+- `context/remoteSessionReducer.ts` — the client half of the WS protocol as a **pure reducer**
+  (`remoteSessionReducer(state, action)`): every `ServerMessage` maps to a case producing the next
+  `RemoteSessionState`, unit-tested message-by-message. `RemoteSimulationContext` holds only the
+  side-effect concerns the reducer can't (waveform-store writes, audio callbacks) and the
+  synchronous refs the socket callback reads to decide how to apply a `state` snapshot
+  (`getRemoteStateApplication`); it dispatches that decision into the reducer. Adding a message
+  type = one reducer case + one test.
 
 ## Extension points
 

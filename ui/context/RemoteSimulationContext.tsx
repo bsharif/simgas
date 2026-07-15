@@ -1,32 +1,29 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { type DoseEntry } from '../../engine/doseLedger'
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { createBaselineState, type PatientState } from '../../engine/patient'
 import type { Scenario } from '../../engine/scenario'
-import type { SimulationPhase } from '../../engine/physiology'
 import type {
-  ActionLogEntry,
   ClientMessage,
-  ErrorCode,
   MachineSettingsUpdate,
-  RemotePatientSnapshot,
   RosterEntry,
   ScenarioMetadataMessage,
-  ServerMessage,
   SessionSummaryMessage,
+  ActionLogEntry,
 } from '../../shared/protocol'
 import { RemoteWaveformStore } from '../remote/RemoteWaveformStore'
 import type { WebSocketClient, WebSocketConnectionStatus } from '../network/WebSocketClient'
-import { describeServerError } from '../network/errorMessages'
 import { SimulationBridgeProvider, type SimulationBridgeValue } from './SimulationBridge'
+import {
+  createInitialRemoteSessionState,
+  getRemoteStateApplication,
+  remoteSessionReducer,
+  snapshotToState,
+} from './remoteSessionReducer'
 
-export interface SessionError {
-  code: ErrorCode
-  message: string
-  /** True when the error arrived before the session was established — the
-   * user can't recover without going back to the lobby. */
-  fatal: boolean
-}
+// Re-exported so existing consumers/tests keep importing from here.
+export type { SessionError } from './remoteSessionReducer'
+export { getRemoteStateApplication, shouldResetRemoteWaveforms } from './remoteSessionReducer'
+import type { SessionError } from './remoteSessionReducer'
 
 interface RemoteSimulationContextValue {
   role: 'trainer' | 'trainee' | null
@@ -57,15 +54,6 @@ interface RemoteSimulationContextValue {
 
 const RemoteSimulationContext = createContext<RemoteSimulationContextValue | null>(null)
 
-function snapshotToState(snapshot: ServerMessage & { type: 'state' }, previous: PatientState): PatientState {
-  return {
-    ...previous,
-    ...snapshot.snapshot,
-    nibp: { ...snapshot.snapshot.nibp },
-    art: snapshot.snapshot.art ? { ...snapshot.snapshot.art } : null,
-  }
-}
-
 function scenarioFromMetadata(metadata: ScenarioMetadataMessage): Scenario {
   return {
     id: metadata.scenarioId,
@@ -81,74 +69,21 @@ function scenarioFromMetadata(metadata: ScenarioMetadataMessage): Scenario {
   }
 }
 
-export function shouldResetRemoteWaveforms(
-  previousPhase: SimulationPhase,
-  snapshot: Pick<RemotePatientSnapshot, 'phase' | 'elapsedSeconds'>,
-  pendingRunStart = false,
-): boolean {
-  return (pendingRunStart || previousPhase !== 'running')
-    && snapshot.phase === 'running'
-    && snapshot.elapsedSeconds <= 1
-}
-
-type RemoteStateApplication = 'reject' | 'reset' | 'write' | 'skip-waveforms'
-
-export function getRemoteStateApplication({
-  latestElapsedSeconds,
-  hasReceivedState,
-  previousPhase,
-  pendingRunStart,
-  snapshot,
-}: {
-  latestElapsedSeconds: number
-  hasReceivedState: boolean
-  previousPhase: SimulationPhase
-  pendingRunStart: boolean
-  snapshot: Pick<RemotePatientSnapshot, 'phase' | 'elapsedSeconds'>
-}): RemoteStateApplication {
-  // A new-run snapshot (restart in the same session) legitimately rewinds
-  // elapsedSeconds to 0 — check for a run start before the staleness guard.
-  if (shouldResetRemoteWaveforms(previousPhase, snapshot, pendingRunStart)) return 'reset'
-  if (snapshot.elapsedSeconds < latestElapsedSeconds) return 'reject'
-  if (!hasReceivedState) return 'reset'
-  if (snapshot.elapsedSeconds === latestElapsedSeconds) return 'skip-waveforms'
-  return 'write'
-}
-
 export function RemoteSimulationProvider({
   client,
   initialMessage,
   children,
 }: { client: WebSocketClient; initialMessage?: ClientMessage; children: ReactNode }) {
   const [waveformStore] = useState(() => new RemoteWaveformStore())
-  const [state, setState] = useState<PatientState>(() => createBaselineState())
-  const [eventLog, setEventLog] = useState<string[]>([])
-  const [phase, setPhase] = useState<SimulationPhase>('idle')
-  const [elapsedSeconds, setElapsedSeconds] = useState(0)
-  const [role, setRole] = useState<'trainer' | 'trainee' | null>(null)
-  const [sessionCode, setSessionCode] = useState<string | null>(null)
-  const [roster, setRoster] = useState<RemoteSimulationContextValue['roster']>([])
-  const [scenarioMetadata, setScenarioMetadata] = useState<ScenarioMetadataMessage | null>(null)
-  const [connectionStatus, setConnectionStatus] = useState<WebSocketConnectionStatus>('connecting')
-  const [paused, setPaused] = useState(false)
-  const [currentPhaseId, setCurrentPhaseId] = useState<string | null>(null)
-  const [completedPhaseIds, setCompletedPhaseIds] = useState<string[]>([])
-  const [forcedPhaseId, setForcedPhaseId] = useState<string | null>(null)
-  // The authoritative dose ledger lives on the server engine; this mirror is
-  // updated from dose_ledger messages so cooldown/max-dose UI works remotely.
-  const [doseLedger, setDoseLedger] = useState<ReadonlyMap<string, DoseEntry>>(() => new Map())
-  const [sessionError, setSessionError] = useState<SessionError | null>(null)
-  const [actionLog, setActionLog] = useState<ActionLogEntry[]>([])
-  const [sessionSummary, setSessionSummary] = useState<SessionSummaryMessage | null>(null)
-  const [debriefOpen, setDebriefOpen] = useState(false)
-  // True once the first authoritative snapshot lands; gates monitor surfaces
-  // off the seeded baseline so trainees never see a fabricated healthy patient.
-  const [hasState, setHasState] = useState(false)
-  const sessionEstablishedRef = useRef(false)
+  // All React-observable state lives in the reducer; the provider keeps only
+  // side-effect concerns (waveform store, audio callbacks) and the synchronous
+  // refs the socket callback needs to decide how to apply a snapshot.
+  const [sessionState, dispatch] = useReducer(remoteSessionReducer, undefined, createInitialRemoteSessionState)
+
   const audioSubscribers = useRef(new Set<(state: PatientState) => void>())
-  const stateRef = useRef(state)
+  const stateRef = useRef<PatientState>(createBaselineState())
   const latestElapsedSecondsRef = useRef(0)
-  const phaseRef = useRef<SimulationPhase>('idle')
+  const phaseRef = useRef(sessionState.phase)
   const resetWaveformsOnNextStateRef = useRef(false)
   const hasReceivedStateRef = useRef(false)
 
@@ -158,31 +93,13 @@ export function RemoteSimulationProvider({
   }, [waveformStore])
 
   useEffect(() => {
-    const unsubscribeStatus = client.onStatusChange(setConnectionStatus)
+    const unsubscribeStatus = client.onStatusChange(status => dispatch({ type: 'connection_status', status }))
     client.connect()
     if (initialMessage) client.send(initialMessage)
     const unsubscribe = client.onMessage(message => {
-      if (message.type === 'session_created' || message.type === 'session_joined') {
-        sessionEstablishedRef.current = true
-        setConnectionStatus('connected')
-        setRole(message.role)
-        setSessionCode(message.sessionCode)
-        setSessionError(null)
-        return
-      }
-      if (message.type === 'session_info') {
-        setRole(message.role)
-        setSessionCode(message.sessionCode)
-        setRoster(message.roster)
-        phaseRef.current = message.phase
-        setPhase(message.phase)
-        return
-      }
-      if (message.type === 'event_log_snapshot') {
-        setEventLog(message.events)
-        return
-      }
       if (message.type === 'state') {
+        // The application decision needs synchronous, up-to-the-message values —
+        // hence the refs rather than reducer state (which lags to render).
         const stateApplication = getRemoteStateApplication({
           latestElapsedSeconds: latestElapsedSecondsRef.current,
           hasReceivedState: hasReceivedStateRef.current,
@@ -197,87 +114,43 @@ export function RemoteSimulationProvider({
           waveformStore.writeSnapshot(message.snapshot)
         }
         hasReceivedStateRef.current = true
-        setHasState(true)
         resetWaveformsOnNextStateRef.current = false
-        setElapsedSeconds(message.snapshot.elapsedSeconds)
         latestElapsedSecondsRef.current = message.snapshot.elapsedSeconds
         phaseRef.current = message.snapshot.phase
-        setPhase(message.snapshot.phase)
-        setPaused(message.snapshot.paused)
-        setCurrentPhaseId(message.snapshot.currentPhaseId)
-        setCompletedPhaseIds(message.snapshot.completedPhaseIds)
-        setForcedPhaseId(message.snapshot.forcedPhaseId)
-        const next = snapshotToState(message, stateRef.current)
+        const next = snapshotToState(message.snapshot, stateRef.current)
         stateRef.current = next
-        setState(next)
+        dispatch({ type: 'server', message, stateApplication })
         audioSubscribers.current.forEach(cb => cb(next))
-        return
-      }
-      if (message.type === 'event') {
-        setEventLog(previous => [...previous, message.text])
         return
       }
       if (message.type === 'phase_change') {
         if (phaseRef.current !== 'running' && message.phase === 'running') {
           resetWaveformsOnNextStateRef.current = true
-          // New run: return to standby until the first post-restart snapshot,
-          // and clear the previous run's debrief artifacts.
-          setHasState(false)
-          setSessionSummary(null)
-          setDebriefOpen(false)
         }
         phaseRef.current = message.phase
-        setPhase(message.phase)
+        dispatch({ type: 'server', message })
         return
       }
-      if (message.type === 'dose_ledger') {
-        setDoseLedger(new Map(message.entries.map(entry => [
-          entry.id,
-          { count: entry.count, lastAppliedSec: entry.lastAppliedSec },
-        ])))
-        return
-      }
-      if (message.type === 'action') {
-        setActionLog(previous => [...previous, message.entry])
-        return
-      }
-      if (message.type === 'action_log_snapshot') {
-        setActionLog(message.entries)
-        return
-      }
-      if (message.type === 'session_summary') {
-        setSessionSummary(message)
-        return
-      }
-      if (message.type === 'debrief_open') {
-        setDebriefOpen(true)
-        return
-      }
-      if (message.type === 'error') {
-        setSessionError({
-          code: message.code,
-          message: describeServerError(message.code, message.message),
-          // A version mismatch is always fatal — the client can't recover
-          // without a page refresh, regardless of session state.
-          fatal: message.code === 'protocol_mismatch' || !sessionEstablishedRef.current,
-        })
-        return
-      }
-      if (message.type === 'scenario_metadata') {
-        setScenarioMetadata(message)
-      }
+      dispatch({ type: 'server', message })
     })
     return () => {
       unsubscribe()
       unsubscribeStatus()
       client.close()
-      setConnectionStatus('disconnected')
+      dispatch({ type: 'connection_status', status: 'disconnected' })
     }
   }, [client, initialMessage, waveformStore])
 
+  const {
+    role, sessionCode, roster, scenarioMetadata, connectionStatus, paused,
+    currentPhaseId, completedPhaseIds, forcedPhaseId, sessionError, actionLog,
+    sessionSummary, debriefOpen, hasState, eventLog, phase, elapsedSeconds,
+    doseLedger, patientState,
+  } = sessionState
+
   const commandsAvailable = connectionStatus === 'connected'
   const send = useCallback((message: ClientMessage) => client.send(message), [client])
-  const clearSessionError = useCallback(() => setSessionError(null), [])
+  const clearSessionError = useCallback(() => dispatch({ type: 'clear_error' }), [])
   const scenario = useMemo(
     () => (scenarioMetadata ? scenarioFromMetadata(scenarioMetadata) : null),
     [scenarioMetadata],
@@ -292,7 +165,7 @@ export function RemoteSimulationProvider({
   }), [])
 
   const bridgeValue = useMemo<SimulationBridgeValue>(() => ({
-    state,
+    state: patientState,
     scenario,
     phase,
     elapsedSeconds,
@@ -306,7 +179,7 @@ export function RemoteSimulationProvider({
     updateMachineSettings: (settings: MachineSettingsUpdate) => { if (commandsAvailable) send({ type: 'update_machine_settings', settings }) },
     setManualVentilation: active => { if (commandsAvailable) send({ type: 'set_manual_ventilation', active }) },
     togglePause: () => { if (commandsAvailable) send({ type: 'pause' }) },
-  }), [state, scenario, phase, elapsedSeconds, eventLog, doseLedger, waveformStore, connectionStatus, commandsAvailable, audioSource, send])
+  }), [patientState, scenario, phase, elapsedSeconds, eventLog, doseLedger, waveformStore, connectionStatus, commandsAvailable, audioSource, send])
 
   return (
     <RemoteSimulationContext.Provider value={{
