@@ -80,24 +80,18 @@ const DebriefView: FC<{ onClose: () => void }> = ({ onClose }) => {
       footer={
         <>
           <button
+            className="btn"
             onClick={() => {
               const summary = exportRubricSummary(scenario.label, failed ? 'failed' : 'resolved', scenario.rubric, interventionEvents)
               void navigator.clipboard?.writeText(summary)
             }}
-            style={{ padding: '9px 18px', border: '1px solid #d8d4ca', borderRadius: 6, background: '#fff', cursor: 'pointer', fontSize: 14, color: '#666' }}
           >
             Copy summary
           </button>
-          <button
-            onClick={onClose}
-            style={{ padding: '9px 18px', border: '1px solid #d8d4ca', borderRadius: 6, background: '#fff', cursor: 'pointer', fontSize: 14, color: '#666' }}
-          >
+          <button className="btn" onClick={onClose}>
             Close
           </button>
-          <button
-            onClick={() => { startScenario(scenario.id); onClose() }}
-            style={{ padding: '9px 18px', border: '1px solid #1a5276', borderRadius: 6, background: '#1a5276', cursor: 'pointer', fontSize: 14, color: '#fff', fontWeight: 600 }}
-          >
+          <button className="btn btn--primary" onClick={() => { startScenario(scenario.id); onClose() }}>
             Replay scenario
           </button>
         </>

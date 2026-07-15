@@ -16,6 +16,14 @@ context to `docs/decisions.md` if the work involved a significant design choice.
 
 ## Medium priority
 
+- Design-tokens — finish the migration (remainder of
+  `plans/design-tokens-and-styling-consolidation.md`): the `:root` token block + shared
+  `.btn/.btn--primary/.btn--danger` classes shipped and the debrief footer buttons were migrated.
+  Still to do: migrate the remaining inline-style-heavy files (ScenarioCreator ~122 sites,
+  MonitorSettings, TrainerView, SessionErrorScreen) to tokens/classes, tokenize the repeated hex
+  in `ui/index.css`, and add an ESLint guard (`no-restricted-syntax` on hex string literals in
+  `ui/` JSX) once the literals are gone. Visual-regression-sensitive — do per-file with
+  screenshot comparison.
 - Unify debrief visibility (deferred half of `plans/unify-debrief-views.md`): replace the three
   divergent dismiss state machines (SimulationView keys by scenario id; TraineeView by
   session_summary object identity; TrainerView by a {summary, open} tuple + debrief_open) with one

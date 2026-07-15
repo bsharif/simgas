@@ -53,6 +53,12 @@ tasks/        Active work and backlog tracking (this system)
   forbids TypeScript constructor parameter properties — declare and assign explicitly.
 - React 19's `react-hooks/purity` rule fires on `Date.now()`/`Math.random()` in render; suppress
   with an inline `eslint-disable-next-line` only when the impurity is intentional and bounded.
+- **Styling**: prefer the CSS design tokens (`:root` custom properties in `ui/index.css` —
+  `--color-accent`, `--color-danger`, `--color-success`, `--color-surface`, `--color-border`,
+  `--color-text`, …) and the shared component classes (`.btn`, `.btn--primary`, `.btn--danger`)
+  over new raw hex literals. When editing a file with inline styles, migrate its color/spacing
+  literals to `var(--…)`/classes rather than adding more. (Exhaustive migration of the remaining
+  inline-style-heavy files + an ESLint hex guard are tracked in `tasks/backlog.md`.)
 - Adding a new scenario is a content change, not a code change: drop a `.md` file in `/scenarios/`.
 - See `CLAUDE.md`'s architecture section (or `docs/architecture.md`) before touching the engine,
   scenario DSL, or trainer-trainee session code — the invariants there are load-bearing.

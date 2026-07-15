@@ -1,3 +1,45 @@
+/*
+ * Design tokens. Semantic colors derived from the existing palette (this is
+ * consolidation, not a redesign) so theming / a colourblind mode / brand change
+ * stops being a find-and-replace. Migrate literals to var(--…) when touching a
+ * file; see AGENTS.md. (Full inline-style migration + a hex lint guard are
+ * tracked in tasks/backlog.md.)
+ */
+:root {
+  --color-accent: #1a5276;
+  --color-danger: #cc0000;
+  --color-success: #1a6e4c;
+  --color-surface: #ffffff;
+  --color-surface-muted: #fafafa;
+  --color-border: #d8d4ca;
+  --color-text: #2c2c2c;
+  --color-text-muted: #666666;
+  --radius-md: 6px;
+}
+
+/* Shared button patterns — replace the copy-pasted inline button style objects. */
+.btn {
+  padding: 9px 18px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  font-size: 14px;
+}
+.btn--primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: #fff;
+  font-weight: 600;
+}
+.btn--danger {
+  border-color: var(--color-danger);
+  background: var(--color-danger);
+  color: #fff;
+  font-weight: 600;
+}
+
 *, *::before, *::after {
   box-sizing: border-box;
   margin: 0;

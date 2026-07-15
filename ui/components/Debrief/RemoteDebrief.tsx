@@ -84,6 +84,7 @@ const RemoteDebrief: FC<RemoteDebriefProps> = ({ metadata, summary, actionLog, t
         <>
           {actionLog && (
             <button
+              className="btn"
               onClick={() => {
                 const lines = exportRubricSummary(metadata.label, summary.outcome, metadata.rubric, summary.interventionEvents)
                 const attributed = [
@@ -97,16 +98,12 @@ const RemoteDebrief: FC<RemoteDebriefProps> = ({ metadata, summary, actionLog, t
                 ]
                 void navigator.clipboard?.writeText(lines + attributed.join('\n'))
               }}
-              style={{ padding: '9px 18px', border: '1px solid #d8d4ca', borderRadius: 6, background: '#fff', cursor: 'pointer', fontSize: 14, color: '#666' }}
             >
               Copy session summary
             </button>
           )}
           {trainerExtras}
-          <button
-            onClick={onClose}
-            style={{ padding: '9px 18px', border: '1px solid #d8d4ca', borderRadius: 6, background: '#fff', cursor: 'pointer', fontSize: 14, color: '#666' }}
-          >
+          <button className="btn" onClick={onClose}>
             Close
           </button>
         </>
