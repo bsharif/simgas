@@ -45,6 +45,13 @@ interface RemoteSimulationContextValue {
   sessionSummary: SessionSummaryMessage | null
   /** Set when the trainer opens the shared debrief for the group. */
   debriefOpen: boolean
+  /**
+   * False until the first authoritative `state` snapshot has been applied (and
+   * again briefly after a restart). While false the client is showing seeded
+   * baseline vitals, not real ones — monitor surfaces render a standby
+   * treatment instead of a fabricated healthy patient.
+   */
+  hasState: boolean
   send: (message: ClientMessage) => boolean
 }
 
@@ -134,6 +141,9 @@ export function RemoteSimulationProvider({
   const [actionLog, setActionLog] = useState<ActionLogEntry[]>([])
   const [sessionSummary, setSessionSummary] = useState<SessionSummaryMessage | null>(null)
   const [debriefOpen, setDebriefOpen] = useState(false)
+  // True once the first authoritative snapshot lands; gates monitor surfaces
+  // off the seeded baseline so trainees never see a fabricated healthy patient.
+  const [hasState, setHasState] = useState(false)
   const sessionEstablishedRef = useRef(false)
   const audioSubscribers = useRef(new Set<(state: PatientState) => void>())
   const stateRef = useRef(state)
@@ -187,6 +197,7 @@ export function RemoteSimulationProvider({
           waveformStore.writeSnapshot(message.snapshot)
         }
         hasReceivedStateRef.current = true
+        setHasState(true)
         resetWaveformsOnNextStateRef.current = false
         setElapsedSeconds(message.snapshot.elapsedSeconds)
         latestElapsedSecondsRef.current = message.snapshot.elapsedSeconds
@@ -209,7 +220,9 @@ export function RemoteSimulationProvider({
       if (message.type === 'phase_change') {
         if (phaseRef.current !== 'running' && message.phase === 'running') {
           resetWaveformsOnNextStateRef.current = true
-          // New run: clear the previous run's debrief artifacts.
+          // New run: return to standby until the first post-restart snapshot,
+          // and clear the previous run's debrief artifacts.
+          setHasState(false)
           setSessionSummary(null)
           setDebriefOpen(false)
         }
@@ -312,6 +325,7 @@ export function RemoteSimulationProvider({
       actionLog,
       sessionSummary,
       debriefOpen,
+      hasState,
       send,
     }}>
       <SimulationBridgeProvider value={bridgeValue}>{children}</SimulationBridgeProvider>

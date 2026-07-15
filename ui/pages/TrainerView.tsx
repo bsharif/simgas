@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FC } from 'react'
 import QRCode from 'qrcode'
 import type { SessionSummaryMessage } from '../../shared/protocol'
 import Monitor from '../components/Monitor/Monitor'
+import MonitorStandby from '../components/Monitor/MonitorStandby'
 import { useRemoteSimulation } from '../context/RemoteSimulationContext'
 import { useSimulationBridge } from '../context/SimulationBridge'
 import PhaseTimeline from '../components/Trainer/PhaseTimeline'
@@ -18,7 +19,7 @@ import { ALL_SCENARIOS } from '../../engine/scenarios/index'
 const TrainerView: FC<{ onEnd: () => void }> = ({ onEnd }) => {
   const {
     sessionCode, roster, send, connectionStatus, commandsAvailable, paused,
-    sessionError, clearSessionError, scenarioMetadata, sessionSummary, actionLog, debriefOpen,
+    sessionError, clearSessionError, scenarioMetadata, sessionSummary, actionLog, debriefOpen, hasState,
   } = useRemoteSimulation()
   const { phase } = useSimulationBridge()
   const trainees = roster.filter(entry => entry.role === 'trainee')
@@ -176,7 +177,7 @@ const TrainerView: FC<{ onEnd: () => void }> = ({ onEnd }) => {
         </div>
       ) : (
         <div className="trainer-layout">
-          <div className="trainer-monitor"><Monitor /></div>
+          <div className="trainer-monitor">{hasState ? <Monitor /> : <MonitorStandby />}</div>
           <aside className="trainer-controls">
             <div className={`qr-placeholder${qrCollapsed ? ' qr-placeholder--collapsed' : ''}`} ref={qrContainerRef}>
               <div className="qr-placeholder__header">

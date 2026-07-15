@@ -1,6 +1,7 @@
 import { useEffect, useState, type FC } from 'react'
 import type { SessionSummaryMessage } from '../../shared/protocol'
 import Monitor from '../components/Monitor/Monitor'
+import MonitorStandby from '../components/Monitor/MonitorStandby'
 import RightPanel from '../components/RightPanel/RightPanel'
 import RemoteDebrief from '../components/Debrief/RemoteDebrief'
 import SessionErrorScreen from '../components/SessionErrorScreen'
@@ -10,7 +11,7 @@ import { useSimulationBridge } from '../context/SimulationBridge'
 const TraineeView: FC<{ onLeave: () => void }> = ({ onLeave }) => {
   const {
     sessionCode, connectionStatus, roster, sessionError, clearSessionError,
-    scenarioMetadata, sessionSummary, debriefOpen,
+    scenarioMetadata, sessionSummary, debriefOpen, hasState,
   } = useRemoteSimulation()
   const { phase } = useSimulationBridge()
   const [trayOpen, setTrayOpen] = useState(false)
@@ -108,7 +109,7 @@ const TraineeView: FC<{ onLeave: () => void }> = ({ onLeave }) => {
         <button onClick={onLeave}>Leave</button>
       </header>
       <div className="remote-session__body">
-        <div className="remote-session__monitor" onPointerDown={() => setTrayOpen(false)}><Monitor /></div>
+        <div className="remote-session__monitor" onPointerDown={() => setTrayOpen(false)}>{hasState ? <Monitor /> : <MonitorStandby />}</div>
         <div className="trainee-action-tray">
           <button
             type="button"

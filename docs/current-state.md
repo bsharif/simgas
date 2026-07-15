@@ -19,7 +19,9 @@ planned.
   replayable vitals timeline, event log, markdown export.
 - **Trainer-trainee mode**: WebSocket rooms with join codes/QR invites, waiting-room-until-start
   flow, authoritative server engine, trainer overrides, event injection, reconnect tokens, synced
-  dose ledger, actor-attributed action log, shared trainer-controlled debrief reveal. Terminal
+  dose ledger, actor-attributed action log, shared trainer-controlled debrief reveal. Remote
+  monitor surfaces show a `-?-` standby treatment until the first authoritative snapshot
+  (and briefly after a restart) so trainees never see a fabricated healthy patient. Terminal
   state broadcasts bypass the routine 10 Hz throttle to avoid trainee/trainer desync (see
   `docs/architecture.md` and `docs/reviews/2026-06-11-simgas-deep-dive-review.md`).
   Session lifecycle is hardened: a periodic cleanup interval reaps expired rooms, empty rooms
