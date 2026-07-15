@@ -16,6 +16,11 @@ context to `docs/decisions.md` if the work involved a significant design choice.
 
 ## Medium priority
 
+- Solo mobile polish: extract the trainee bottom-tray into a shared component and reuse it for
+  solo (slide-over interventions) instead of the current vertical stack, and add a Playwright
+  mobile device-profile project to CI. The core responsive layout (solo usable on phones, no
+  horizontal scroll, mobile E2E) already shipped (plans/solo-mode-mobile-responsiveness.md).
+
 - **Vital-field descriptor table refactor** (`plans/vital-field-descriptor-table.md`): collapse the
   4–6-way hand-enumerated vital-field duplication (`applyModifier`/`applyDrift`/`applySnap`/
   `applyBaseline`/predicate `var`/alarm `rawValue`) into one `VITAL_FIELDS` descriptor table so

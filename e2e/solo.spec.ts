@@ -38,6 +38,26 @@ test.describe('solo practice', () => {
     await expectNoA11yViolations(page)
   })
 
+  test('mobile viewport: full solo flow with no horizontal scroll', async ({ page }) => {
+    // iPhone-14-class portrait viewport.
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto('/')
+
+    await page.getByRole('button', { name: 'Choose scenario' }).click()
+    await page.getByRole('button', { name: /Anaphylaxis/ }).click()
+    await page.getByRole('button', { name: 'Start Simulation' }).click()
+
+    // Monitor and intervention controls are both usable (stacked, not a 62% split).
+    await expect(page.locator('.intellivue-frame')).toBeVisible()
+    await expect(page.locator('.action-button').first()).toBeVisible()
+
+    // No horizontal overflow at phone width.
+    const overflow = await page.evaluate(() =>
+      document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )
+    expect(overflow).toBeLessThanOrEqual(1)
+  })
+
   test('scenario reaches terminal → debrief opens → copy summary works', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
 

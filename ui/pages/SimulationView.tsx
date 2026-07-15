@@ -90,17 +90,8 @@ const SimulationView: FC = () => {
 
       <HintsPanel />
 
-      <div style={{
-        flex: 1,
-        display: 'flex',
-        overflow: 'hidden',
-      }}>
-        <div style={{
-          width: '62%',
-          display: 'flex',
-          flexDirection: 'column',
-          padding: 10,
-        }}>
+      <div className="solo-body">
+        <div className="solo-monitor">
           <Monitor />
         </div>
         <RightPanel />
