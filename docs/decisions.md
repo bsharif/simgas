@@ -149,3 +149,22 @@ CONTRIBUTING.md clinical checklist before they should be treated as authoritativ
 **Consequences**: Scenarios tuned to the old (broken) severities may now escalate alarm audio
 earlier/louder; the two-minute alarm mute remains as a fallback. `AlarmPriority` and `detectAlarms`
 signatures are unchanged, so the audio-escalation pipeline and CSS severity classes are unaffected.
+
+## 2026-07-05 — NIBP MAP no longer auto-recomputed every tick; drift-recompute semantics deferred
+
+**Decision (shipped)**: `applyDrift` now re-derives MAP (`dia + (sys − dia)/3`) only on ticks where
+sys or dia actually changed, or drifts toward an explicit `baseline.nibp.map` when set. An
+explicitly-set/snapped MAP (e.g. narrow-pulse-pressure shock) is preserved instead of being
+overwritten every tick.
+
+**Decision (deferred)**: The larger half of plans/fix-drift-baseline-release-semantics.md —
+making phase entry **recompute** the drift baseline from scratch (so a phase that omits a field
+reverts to the scenario's initial value instead of inheriting the previous phase's target) — is
+**deferred**. A prototype passed all 48 integration tests (terminal conditions are largely
+time-based), but most scenarios have far more phases than baseline blocks, so dozens of
+baseline-less phases currently rely on inheritance. Switching to recompute without re-authoring
+those phases would display clinically-wrong intermediate vitals (e.g. healthy vitals mid-collapse).
+
+**Reasoning**: Re-authoring the inherited baselines correctly is clinical content requiring review
+per CONTRIBUTING.md; it should not be shipped unreviewed. The MAP fix is isolated and
+behavior-preserving, so it ships now. Tracked in `tasks/backlog.md`.

@@ -103,6 +103,17 @@ effects (e.g. `adrenaline.effect = { hrDelta: 15 }`) write to `state.hr` directl
 top of the drift trajectory**. This is what makes drugs feel meaningful — without it, scenarios
 would clobber every drug delta on the next tick.
 
+`applyDrift` derives NIBP MAP as `dia + (sys − dia)/3` **only on ticks where sys or dia actually
+drifted** (or drifts toward an explicit `baseline.nibp.map` target when one is set). An
+explicitly-snapped MAP — e.g. a narrow-pulse-pressure shock state — is therefore preserved rather
+than overwritten every tick.
+
+> **Known limitation (deferred — see `docs/decisions.md` 2026-07-05):** phase `baseline` blocks
+> currently **merge** into the accumulated drift picture, so a phase that omits a field silently
+> inherits the previous phase's target. Making phase entry recompute the drift picture from scratch
+> requires re-authoring the baseline-less phases across all 15 scenarios (clinical content) and is
+> tracked in `tasks/backlog.md`.
+
 ## Trainer–trainee mode (`server/`)
 
 `server/SimulationSession.ts` owns the authoritative engine per room. Key invariants:

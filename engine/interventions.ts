@@ -259,11 +259,19 @@ export function applyDrift(state: PatientState, dtSec: number): void {
   if (b.rr !== undefined) state.rr = driftToward(state.rr, b.rr, DRIFT_RATE_PER_SEC.rr, dtSec)
   if (b.temp !== undefined) state.temp = driftToward(state.temp, b.temp, DRIFT_RATE_PER_SEC.temp, dtSec)
   if (b.nibp) {
+    const sysBefore = state.nibp.sys
+    const diaBefore = state.nibp.dia
     if (b.nibp.sys !== undefined) state.nibp.sys = driftToward(state.nibp.sys, b.nibp.sys, DRIFT_RATE_PER_SEC.nibpSys, dtSec)
     if (b.nibp.dia !== undefined) state.nibp.dia = driftToward(state.nibp.dia, b.nibp.dia, DRIFT_RATE_PER_SEC.nibpDia, dtSec)
-    state.nibp.map = b.nibp.map !== undefined
-      ? driftToward(state.nibp.map, b.nibp.map, DRIFT_RATE_PER_SEC.nibpSys, dtSec)
-      : Math.round(state.nibp.dia + (state.nibp.sys - state.nibp.dia) / 3)
+    if (b.nibp.map !== undefined) {
+      // An explicit MAP drift target is first-class.
+      state.nibp.map = driftToward(state.nibp.map, b.nibp.map, DRIFT_RATE_PER_SEC.nibpSys, dtSec)
+    } else if (state.nibp.sys !== sysBefore || state.nibp.dia !== diaBefore) {
+      // Only auto-derive MAP when sys/dia actually moved this tick — otherwise a
+      // snapped/explicitly-set MAP (e.g. narrow pulse pressure) is preserved
+      // instead of being overwritten every tick.
+      state.nibp.map = Math.round(state.nibp.dia + (state.nibp.sys - state.nibp.dia) / 3)
+    }
   }
 }
 

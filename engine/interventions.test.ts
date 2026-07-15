@@ -2,6 +2,37 @@ import { describe, it, expect } from 'vitest'
 import { createBaselineState } from './patient'
 import { applyDrift, applyModifier, invertModifierDeltas } from './interventions'
 
+describe('applyDrift MAP semantics', () => {
+  it('preserves an explicitly-set MAP when sys/dia do not drift this tick', () => {
+    const state = createBaselineState()
+    // sys/dia targets equal current, so they will not move.
+    state.scenarioBaseline = { nibp: { sys: state.nibp.sys, dia: state.nibp.dia } }
+    state.driftBaseline = { nibp: { sys: state.nibp.sys, dia: state.nibp.dia } }
+    // A snapped narrow-pulse-pressure MAP that is NOT dia+(sys-dia)/3.
+    state.nibp.map = 40
+
+    applyDrift(state, 0.1)
+    applyDrift(state, 0.1)
+
+    // Old behaviour recomputed MAP every tick, clobbering the snap.
+    expect(state.nibp.map).toBe(40)
+  })
+
+  it('recomputes MAP when sys/dia actually drift', () => {
+    const state = createBaselineState()
+    state.nibp = { sys: 120, dia: 80, map: 40 }
+    // Drift sys/dia downward toward a hypotensive target.
+    state.scenarioBaseline = { nibp: { sys: 60, dia: 40 } }
+    state.driftBaseline = { nibp: { sys: 120, dia: 80 } }
+
+    applyDrift(state, 1)
+
+    // sys/dia moved, so MAP is re-derived from the new sys/dia (no longer 40).
+    expect(state.nibp.map).not.toBe(40)
+    expect(state.nibp.map).toBe(Math.round(state.nibp.dia + (state.nibp.sys - state.nibp.dia) / 3))
+  })
+})
+
 describe('invertModifierDeltas', () => {
   it('negates every *Delta field and drops absolute/baseline fields', () => {
     const inverted = invertModifierDeltas({

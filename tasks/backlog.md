@@ -7,6 +7,12 @@ context to `docs/decisions.md` if the work involved a significant design choice.
 
 - Close remaining gaps from `docs/reviews/2026-06-11-simgas-deep-dive-review.md` not yet covered
   by the 2026-06 reliability hardening pass (re-diff the review against `docs/current-state.md`).
+- **Drift-baseline recompute semantics + scenario re-authoring** (deferred half of
+  `plans/fix-drift-baseline-release-semantics.md`): switch phase entry from merge to
+  recompute-from-scratch so omitted baseline fields revert to the scenario's initial value, then
+  re-author the baseline-less phases across all 15 scenarios to make each intended trajectory
+  explicit. **Clinical content — needs CONTRIBUTING.md clinical review.** The MAP-recompute fix
+  from that plan already shipped (see `docs/decisions.md` 2026-07-05).
 
 ## Medium priority
 
