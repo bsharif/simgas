@@ -43,6 +43,9 @@ planned.
 - Solo mode is responsive: on phone/tablet viewports the monitor stacks above a full-width
   control panel (dvh-aware) instead of the desktop 62% split, so the zero-friction entry point
   works on handhelds. Desktop layout unchanged; a mobile-viewport E2E covers the flow.
+- Debrief dialogs are proper modals: focus moves in on open, is trapped (Tab/Shift-Tab cycle
+  within), Escape closes via the same dismiss path, and focus returns to the trigger on close
+  (`useModalDialog`, `aria-modal`). E2E covers the focus trap + Escape.
 - Accessible alarms: numeric tiles carry a non-colour severity glyph (`***`/`**`/`*`) and an
   accessible name ("HR 130, critical alarm"); a live region announces alarm onset/escalation to
   screen readers (throttled to real severity changes); machine sliders expose aria-valuetext and

@@ -58,6 +58,28 @@ test.describe('solo practice', () => {
     expect(overflow).toBeLessThanOrEqual(1)
   })
 
+  test('debrief dialog traps focus and closes on Escape', async ({ page }) => {
+    await page.goto('/?timescale=60')
+    await page.getByRole('button', { name: 'Choose scenario' }).click()
+    await page.getByRole('button', { name: /Anaphylaxis/ }).click()
+    await page.getByRole('button', { name: 'Start Simulation' }).click()
+
+    const dialog = page.getByRole('dialog', { name: 'Scenario debrief' })
+    await expect(dialog).toBeVisible({ timeout: 30_000 })
+
+    const focusInside = () =>
+      page.evaluate(() => document.querySelector('[role="dialog"]')?.contains(document.activeElement) ?? false)
+
+    // Focus moved into the dialog on open, and stays trapped across Tabs.
+    expect(await focusInside()).toBe(true)
+    for (let i = 0; i < 8; i++) await page.keyboard.press('Tab')
+    expect(await focusInside()).toBe(true)
+
+    // Escape dismisses the dialog (same path as the Close button).
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  })
+
   test('scenario reaches terminal → debrief opens → copy summary works', async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
 

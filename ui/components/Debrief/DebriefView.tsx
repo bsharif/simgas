@@ -5,6 +5,7 @@ import { renderDebriefMarkdown } from './markdown'
 import RubricReport from './RubricReport'
 import { exportRubricSummary } from './summaryExport'
 import VitalsTimeline from './VitalsTimeline'
+import { useModalDialog } from './useModalDialog'
 
 /**
  * Post-scenario debrief view (Phase 3.8). Shows the scenario outcome, a
@@ -18,6 +19,8 @@ import VitalsTimeline from './VitalsTimeline'
 const DebriefView: FC<{ onClose: () => void }> = ({ onClose }) => {
   const { phase, scenario, engine, doseLedger, eventLog, startScenario } = useSimulation()
   const failed = phase === 'failed'
+  // Called before any early return so hook order stays stable.
+  const dialogRef = useModalDialog<HTMLDivElement>(onClose)
 
   if (!scenario) return null
 
@@ -30,8 +33,11 @@ const DebriefView: FC<{ onClose: () => void }> = ({ onClose }) => {
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
+      aria-modal="true"
       aria-label="Scenario debrief"
+      tabIndex={-1}
       style={{
         position: 'fixed', inset: 0, zIndex: 300,
         background: 'rgba(0,0,0,0.55)',

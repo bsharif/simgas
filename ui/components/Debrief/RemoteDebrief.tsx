@@ -4,6 +4,7 @@ import { renderDebriefMarkdown } from './markdown'
 import RubricReport from './RubricReport'
 import { exportRubricSummary } from './summaryExport'
 import VitalsTimeline from './VitalsTimeline'
+import { useModalDialog } from './useModalDialog'
 
 /**
  * Shared debrief for trainer-trainee sessions (review: "Remote mode lacks a
@@ -33,11 +34,15 @@ const RemoteDebrief: FC<RemoteDebriefProps> = ({ metadata, summary, actionLog, t
   const html = metadata.debriefBody ? renderDebriefMarkdown(metadata.debriefBody) : ''
   const notes = (actionLog ?? []).filter(entry => entry.kind === 'note' || entry.kind === 'teaching-moment')
   const actions = (actionLog ?? []).filter(entry => entry.kind !== 'note' && entry.kind !== 'teaching-moment')
+  const dialogRef = useModalDialog<HTMLDivElement>(onClose)
 
   return (
     <div
+      ref={dialogRef}
       role="dialog"
+      aria-modal="true"
       aria-label="Session debrief"
+      tabIndex={-1}
       style={{
         position: 'fixed', inset: 0, zIndex: 300,
         background: 'rgba(0,0,0,0.55)',
