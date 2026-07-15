@@ -1,5 +1,5 @@
 // ui/components/Monitor/Monitor.tsx
-import { useState, useCallback, type FC } from 'react'
+import { useState, useCallback, useEffect, useMemo, type FC } from 'react'
 import { useMonitorLayout } from '../../context/MonitorLayoutContext'
 import { useAlarmsContext } from '../../context/AlarmsContext'
 import { useNibpCycle } from '../../hooks/useNibpCycle'
@@ -34,25 +34,31 @@ const Monitor: FC = () => {
     window.setTimeout(() => setArtZeroing(false), 2_000)
   }, [])
 
-  // Derive bands: enabled traces, each paired with its numeric.
-  const pairedNumericIds = new Set<NumericId>(
-    layout.traces
-      .filter(t => t.enabled)
-      .map(t => BAND_PAIRINGS[t.id]),
+  // Derive bands/tiles from the layout only — memoized so a 5 Hz vitals flush
+  // (which does not change the layout) doesn't rebuild these every render.
+  const pairedNumericIds = useMemo(
+    () => new Set<NumericId>(layout.traces.filter(t => t.enabled).map(t => BAND_PAIRINGS[t.id])),
+    [layout.traces],
   )
 
-  const bands = layout.traces
-    .filter(t => t.enabled)
-    .map(t => ({
-      trace: t,
-      numeric: layout.numerics.find(n => n.id === BAND_PAIRINGS[t.id]),
-    }))
-    .filter((b): b is { trace: typeof b.trace; numeric: NonNullable<typeof b.numeric> } =>
-      b.numeric !== undefined
-    )
+  const bands = useMemo(
+    () => layout.traces
+      .filter(t => t.enabled)
+      .map(t => ({
+        trace: t,
+        numeric: layout.numerics.find(n => n.id === BAND_PAIRINGS[t.id]),
+      }))
+      .filter((b): b is { trace: typeof b.trace; numeric: NonNullable<typeof b.numeric> } =>
+        b.numeric !== undefined,
+      ),
+    [layout.traces, layout.numerics],
+  )
 
   // Tiles: enabled numerics whose id is not claimed by any active band.
-  const tiles = layout.numerics.filter(n => n.enabled && !pairedNumericIds.has(n.id))
+  const tiles = useMemo(
+    () => layout.numerics.filter(n => n.enabled && !pairedNumericIds.has(n.id)),
+    [layout.numerics, pairedNumericIds],
+  )
 
   // Announce alarm onset/escalation to assistive tech (throttled to real
   // severity changes by the hook, so drifting values don't spam).
@@ -65,7 +71,13 @@ const Monitor: FC = () => {
   )
   const alarmAnnouncement = useAlarmAnnouncements(byNumeric, describeAlarm)
 
-  const clockNow = new Date()
+  // Clock ticks at 1 Hz from an effect rather than `new Date()` in render —
+  // keeps render pure and avoids a fresh Date on every 5 Hz vitals flush.
+  const [clockNow, setClockNow] = useState(() => new Date())
+  useEffect(() => {
+    const id = window.setInterval(() => setClockNow(new Date()), 1000)
+    return () => window.clearInterval(id)
+  }, [])
 
   return (
     <div className="intellivue-frame" aria-label="IntelliVue style simulation monitor">

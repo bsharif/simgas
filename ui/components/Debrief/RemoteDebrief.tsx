@@ -1,4 +1,4 @@
-import type { FC, ReactNode } from 'react'
+import { useMemo, type FC, type ReactNode } from 'react'
 import type { ActionLogEntry, ScenarioMetadataMessage, SessionSummaryMessage } from '../../../shared/protocol'
 import { renderDebriefMarkdown } from './markdown'
 import RubricReport from './RubricReport'
@@ -31,7 +31,10 @@ function formatClock(sec: number): string {
 
 const RemoteDebrief: FC<RemoteDebriefProps> = ({ metadata, summary, actionLog, trainerExtras, onClose }) => {
   const failed = summary.outcome === 'failed'
-  const html = metadata.debriefBody ? renderDebriefMarkdown(metadata.debriefBody) : ''
+  const html = useMemo(
+    () => (metadata.debriefBody ? renderDebriefMarkdown(metadata.debriefBody) : ''),
+    [metadata.debriefBody],
+  )
   const notes = (actionLog ?? []).filter(entry => entry.kind === 'note' || entry.kind === 'teaching-moment')
   const actions = (actionLog ?? []).filter(entry => entry.kind !== 'note' && entry.kind !== 'teaching-moment')
   const dialogRef = useModalDialog<HTMLDivElement>(onClose)

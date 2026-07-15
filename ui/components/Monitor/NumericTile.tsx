@@ -1,5 +1,5 @@
 // ui/components/Monitor/NumericTile.tsx
-import type { FC } from 'react'
+import { memo, type FC } from 'react'
 import type { MonitorNumeric } from '../../../engine/monitor/layout'
 import type { AlarmPriority } from '../../../engine/alarms'
 import { alarmGlyph, alarmSeverityWord } from './alarmPresentation'
@@ -49,4 +49,6 @@ const NumericTile: FC<NumericTileProps> = ({ numeric, value, alarmLevel, lineAct
   )
 }
 
-export default NumericTile
+// Memoized: skips re-render on state flushes where this tile's props (value,
+// alarm level, line state) are unchanged — the common case for stable vitals.
+export default memo(NumericTile)

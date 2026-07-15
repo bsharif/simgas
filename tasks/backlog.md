@@ -16,6 +16,15 @@ context to `docs/decisions.md` if the work involved a significant design choice.
 
 ## Medium priority
 
+- UI render-performance — structural pass (deferred half of
+  `plans/ui-render-performance-pass.md`): split SimulationBridge into stable-commands +
+  fast-state contexts, scope solo vs remote providers to their screens (so a remote session
+  doesn't run the solo AlarmsProvider's timers), and gate canvas rAF on visibility
+  (document.hidden / debrief open). Best done WITH `client-routing-and-session-recovery` (same
+  provider tree). Note: the build does not run React Compiler (plain vite `react()`), but
+  eslint-plugin-react-hooks v7 lints for compiler-compatibility — manual memoization must be
+  written so the compiler could preserve it (no memo across early returns). Component-level
+  memoization (NumericTile, Monitor derivations, RemoteDebrief markdown) already shipped.
 - Solo mobile polish: extract the trainee bottom-tray into a shared component and reuse it for
   solo (slide-over interventions) instead of the current vertical stack, and add a Playwright
   mobile device-profile project to CI. The core responsive layout (solo usable on phones, no
